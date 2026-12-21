@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Kalibrierung – Füllstand-Agent{% endblock %}
+{% block content %}
+<h1>ROI &amp; Schwellwerte (Regel-Logik)</h1>
+<div class="grid" style="grid-template-columns: minmax(0, 3fr) minmax(300px, 2fr)">
+  <section class="card">
+    <div class="row" style="margin-bottom:.6rem">
+      <label class="small muted">Bild:</label>
+      <select id="imgSel"><option value="">Letztes Bild</option></select>
+      <button id="reload">↻</button>
+      <span id="result" style="margin-left:auto"></span>
+    </div>
+    <div class="roi-stage" id="stage">
+      <img id="prev" alt="Vorschau wird geladen…">
+      <div class="roi-box" id="roi"><div class="h"></div></div>
+    </div>
+    <p class="small muted">Grünen Rahmen verschieben bzw. an der Ecke ziehen, um den ROI festzulegen (Bereich des Behälters,
+      in dem sich das Füllgut befindet). Orange = Pixel im Farbbereich, Gelb = erkannte Kanten.</p>
+    <dl class="kv" id="feats"></dl>
+  </section>
+  <section class="card">
+    <h2>Parameter</h2>
+    <div id="sliders"></div>
+    <label class="check"><input type="checkbox" id="invert_brightness"> Helligkeit invertieren (dunkel = Füllgut)</label>
+    <div class="hint">Füllwert = gewichtetes Mittel der Merkmale. Ab <b>Schwelle voll</b> → „voll“, ab <b>Schwelle fast leer</b>
+      → „fast leer“, darunter → „leer“. Die Hysterese verschiebt die Schwellen zugunsten des aktuellen Status.</div>
+    <div class="row">
+      <button class="primary" id="save">💾 Speichern</button>
+      <button id="auto" title="Schwellen aus bestätigten Trainingsbildern berechnen">🎯 Auto-Kalibrierung</button>
+      <button id="reset">Verwerfen</button>
+    </div>
+    <div id="autoInfo" class="small muted" style="margin-top:.6rem"></div>
+  </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const SLIDERS = [
+  ["threshold_voll", "Schwelle voll", 0, 1, 0.01],
+  ["threshold_fast_leer", "Schwelle fast leer", 0, 1, 0.01],
+  ["hysteresis", "Hysterese", 0, 0.2, 0.005],
+  ["weight_color", "Gewicht Farbe", 0, 1, 0.05],
+  ["weight_brightness", "Gewicht Helligkeit", 0, 1, 0.05],
+  ["weight_edges", "Gewicht Kanten", 0, 1, 0.05],
+  ["hsv_lower.0", "Farbton min (H)", 0, 179, 1],
+  ["hsv_upper.0", "Farbton max (H)", 0, 179, 1],
+  ["hsv_lower.1", "Sättigung min (S)", 0, 255, 1],
+  ["hsv_upper.1", "Sättigung max (S)", 0, 255, 1],
+  ["hsv_lower.2", "Helligkeit min (V)", 0, 255, 1],
+  ["hsv_upper.2", "Helligkeit max (V)", 0, 255, 1],
+  ["edge_norm", "Kanten-Normierung", 0.01, 1, 0.01],
+  ["canny_low", "Canny unten", 0, 255, 1],
+  ["canny_high", "Canny oben", 0, 255, 1],
+  ["blur", "Weichzeichnen", 0, 21, 1],
+];
+let rules = {}, saved = {};
+const get = (o, k) => k.split(".").reduce((a, p) => a[p], o);
+const set = (o, k, v) => { const ps = k.split("."); const last = ps.pop(); ps.reduce((a, p) => a[p], o)[last] = v; };
+
+function buildSliders() {
+  document.getElementById("sliders").innerHTML = SLIDERS.map(([k, n, mi, ma, st]) =>
+    `<div class="slider"><span class="small">${n}</span><input type="range" min="${mi}" max="${ma}" step="${st}" data-k="${k}">
+     <input type="number" min="${mi}" max="${ma}" step="${st}" data-n="${k}"></div>`).join("");
+  document.querySelectorAll("[data-k],[data-n]").forEach(el => el.oninput = () => {
+    const k = el.dataset.k || el.dataset.n, v = parseFloat(el.value);
+    if (isNaN(v)) return;
+    set(rules, k, v); syncInputs(); schedule();
+  });
+  document.getElementById("invert_brightness").onchange = e => { rules.invert_brightness = e.target.checked; schedule(); };
+}
+function syncInputs() {
+  SLIDERS.forEach(([k]) => {
+    const v = get(rules, k);
+    document.querySelector(`[data-k="${k}"]`).value = v;
+    const n = document.querySelector(`[data-n="${k}"]`); if (document.activeElement !== n) n.value = v;
+  });
+  document.getElementById("invert_brightness").checked = !!rules.invert_brightness;
+  placeRoi();
+}
+let timer;
+function schedule() { clearTimeout(timer); timer = setTimeout(preview, 250); }
+async function preview() {
+  try {
+    const d = await FA.api("/api/preview", { json: { image_id: document.getElementById("imgSel").value || null, rules } });
+    document.getElementById("prev").src = d.image;
+    const r = d.result;
+    document.getElementById("result").innerHTML = `${FA.badge(r.label)} ${FA.pct(r.confidence)}`;
+    document.getElementById("feats").innerHTML =
+      `<dt>Füllwert (Score)</dt><dd><b>${r.score.toFixed(3)}</b></dd>` +
+      `<dt>Farbanteil</dt><dd>${r.features.color.toFixed(3)}</dd>` +
+      `<dt>Helligkeit${rules.invert_brightness ? " (inv.)" : ""}</dt><dd>${r.features.brightness.toFixed(3)}</dd>` +
+      `<dt>Kanten (normiert)</dt><dd>${r.features.edges.toFixed(3)}</dd>`;
+  } catch (e) { FA.toast(e.message, "err"); }
+}
+// ---- ROI ziehen -----------------------------------------------------------
+const stage = document.getElementById("stage"), box = document.getElementById("roi");
+function placeRoi() {
+  const r = rules.roi; if (!r) return;
+  Object.assign(box.style, { left: r.x * 100 + "%", top: r.y * 100 + "%", width: r.w * 100 + "%", height: r.h * 100 + "%" });
+}
+let drag = null;
+box.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  drag = { mode: e.target.classList.contains("h") ? "resize" : "move", sx: e.clientX, sy: e.clientY, r: { ...rules.roi } };
+  box.setPointerCapture(e.pointerId);
+});
+box.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const rect = stage.getBoundingClientRect();
+  const dx = (e.clientX - drag.sx) / rect.width, dy = (e.clientY - drag.sy) / rect.height;
+  const r = { ...drag.r }, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  if (drag.mode === "move") { r.x = clamp(r.x + dx, 0, 1 - r.w); r.y = clamp(r.y + dy, 0, 1 - r.h); }
+  else { r.w = clamp(r.w + dx, 0.03, 1 - r.x); r.h = clamp(r.h + dy, 0.03, 1 - r.y); }
+  for (const k in r) r[k] = Math.round(r[k] * 1000) / 1000;
+  rules.roi = r; placeRoi();
+});
+box.addEventListener("pointerup", () => { if (drag) { drag = null; preview(); } });
+
+async function loadImages() {
+  const d = await FA.api("/api/images?per_page=60");
+  const sel = document.getElementById("imgSel");
+  sel.innerHTML = '<option value="">Letztes Bild</option>' + d.images.map(i =>
+    `<option value="${i.id}">#${i.id} – ${FA.esc(i.label)}${i.verified ? " ✔" : ""} – ${FA.fmtTime(i.ts)}</option>`).join("");
+}
+async function loadSettings() {
+  const s = await FA.api("/api/settings");
+  rules = JSON.parse(JSON.stringify(s.rules)); saved = JSON.parse(JSON.stringify(s.rules));
+  syncInputs(); preview();
+}
+document.getElementById("imgSel").onchange = preview;
+document.getElementById("reload").onclick = () => loadImages().then(preview);
+document.getElementById("reset").onclick = () => { rules = JSON.parse(JSON.stringify(saved)); syncInputs(); preview(); };
+document.getElementById("save").onclick = e => FA.withBusy(e.target, async () => {
+  if (rules.threshold_voll < rules.threshold_fast_leer) throw new Error("Schwelle voll muss größer als Schwelle fast leer sein");
+  await FA.api("/api/settings", { json: { rules } });
+  saved = JSON.parse(JSON.stringify(rules));
+  FA.toast("Kalibrierung gespeichert", "ok");
+});
+document.getElementById("auto").onclick = e => FA.withBusy(e.target, async () => {
+  const d = await FA.api("/api/calibrate/auto", { json: { rules } });
+  rules.threshold_voll = d.threshold_voll; rules.threshold_fast_leer = d.threshold_fast_leer;
+  syncInputs(); preview();
+  document.getElementById("autoInfo").innerHTML =
+    `Vorschlag übernommen (noch nicht gespeichert). Bilder: ${Object.entries(d.counts).map(([k, v]) => `${k}: ${v}`).join(", ")} · ` +
+    `Median-Scores: ${Object.entries(d.medians).map(([k, v]) => `${k}: ${v}`).join(", ")} · Trefferquote: ${FA.pct(d.accuracy)}`;
+});
+buildSliders();
+loadImages().then(loadSettings).catch(e => FA.toast(e.message, "err"));
+</script>
+{% endblock %}

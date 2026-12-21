@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Upload – Füllstand-Agent{% endblock %}
+{% block content %}
+<h1>Bild hochladen</h1>
+<div class="grid">
+<section class="card">
+  <form id="form">
+    <div id="drop" class="dropzone">
+      <p>📁 Bilder hierher ziehen oder <u>klicken</u> zum Auswählen</p>
+      <p class="small muted" id="fileInfo">JPG, PNG, BMP, WEBP – mehrere Dateien möglich</p>
+      <input type="file" name="file" id="file" accept="image/*" multiple hidden>
+    </div>
+    <label class="field" style="margin-top:1rem"><span>Label (optional – manuelle Vorgabe als Trainingsdaten)</span>
+      <select name="label"><option value="">– automatisch erkennen –</option>{% for l in LABELS %}<option>{{ l }}</option>{% endfor %}</select>
+    </label>
+    <label class="field"><span>Verarbeitung</span>
+      <select name="mode">
+        <option value="classify">Klassifizieren und Status aktualisieren</option>
+        <option value="train_only">Nur als Trainingsbild speichern (Status unverändert, Label erforderlich)</option>
+      </select>
+    </label>
+    <button class="primary" id="btn">⬆️ Hochladen</button>
+  </form>
+</section>
+<section class="card">
+  <h2>Ergebnis</h2>
+  <div id="results" class="muted">Noch nichts hochgeladen.</div>
+  <div class="hint">Per REST-API:<br>
+    <code>curl -F "file=@bild.jpg" -F "label=leer" http://&lt;pi&gt;:8080/api/upload</code><br>
+    (bei aktivierter Anmeldung zusätzlich <code>-u admin:passwort</code> oder <code>-H "X-API-Token: …"</code>)</div>
+</section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const drop = document.getElementById("drop"), file = document.getElementById("file");
+drop.onclick = () => file.click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add("over"); };
+drop.ondragleave = () => drop.classList.remove("over");
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove("over"); file.files = e.dataTransfer.files; showFiles(); };
+file.onchange = showFiles;
+function showFiles() { document.getElementById("fileInfo").textContent = `${file.files.length} Datei(en) ausgewählt`; }
+document.getElementById("form").onsubmit = e => {
+  e.preventDefault();
+  FA.withBusy(document.getElementById("btn"), async () => {
+    if (!file.files.length) throw new Error("Bitte zuerst eine Datei auswählen");
+    const fd = new FormData(e.target);
+    fd.delete("file");
+    [...file.files].forEach(f => fd.append("file", f));
+    let d;
+    try { d = await FA.api("/api/upload", { method: "POST", body: fd }); }
+    catch (err) { d = err.data; if (!d || !d.results) throw err; }
+    document.getElementById("results").innerHTML = "<table><tr><th>Datei</th><th>Ergebnis</th><th></th></tr>" + d.results.map(r =>
+      `<tr><td>${FA.esc(r.file)}</td><td>${r.ok ? FA.badge(r.stored_label || r.label) + (r.raw_label ? ` <span class="small muted">Erkannt: ${FA.esc(r.raw_label)} (${FA.pct(r.confidence)}) · gespeichert als: ${FA.esc(r.stored_label)} · Status (geglättet): ${FA.esc(r.label)}</span>` : "") + (r.predicted ? ` <span class="small muted">KI: ${FA.esc(r.predicted)}</span>` : "") : `<span class="badge lv-error">Fehler</span> ${FA.esc(r.error)}`}</td>
+       <td>${r.image_id ? `<img src="/api/images/${r.image_id}/file" style="height:48px;border-radius:4px">` : ""}</td></tr>`).join("") + "</table>";
+    FA.toast(d.ok ? "Upload abgeschlossen" : "Upload fehlgeschlagen", d.ok ? "ok" : "err");
+  });
+};
+</script>
+{% endblock %}

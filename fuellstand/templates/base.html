@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Füllstand-Agent{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect x='3' y='2' width='10' height='12' rx='1' fill='%23334'/><rect x='4' y='8' width='8' height='5' fill='%23e8912d'/></svg>">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{{ url_for('pages.dashboard') }}">🛢️ Füllstand-Agent</a>
+  <button class="menu-btn" onclick="document.body.classList.toggle('nav-open')" aria-label="Menü">☰</button>
+  <nav>
+    {% for ep, title in NAV %}
+      <a href="{{ url_for(ep) }}" class="{{ 'active' if request.endpoint == ep else '' }}">{{ title }}</a>
+    {% endfor %}
+  </nav>
+</header>
+<main class="container">
+  {% block content %}{% endblock %}
+</main>
+<div id="toast" class="toast" hidden></div>
+<script>window.FA_LABELS = {{ LABELS|tojson }};</script>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

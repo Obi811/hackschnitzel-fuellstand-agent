@@ -1,0 +1,26 @@
+[Unit]
+Description=Füllstand-Agent (Kamera-Füllstandserkennung mit Weboberfläche)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=__USER__
+Group=__USER__
+WorkingDirectory=__DIR__
+EnvironmentFile=-__DIR__/.env
+ExecStart=__DIR__/.venv/bin/python __DIR__/run.py
+Restart=always
+RestartSec=10
+# Ressourcen schonen (Pi 3)
+Nice=5
+MemoryMax=600M
+# Härtung
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=__DIR__
+
+[Install]
+WantedBy=multi-user.target

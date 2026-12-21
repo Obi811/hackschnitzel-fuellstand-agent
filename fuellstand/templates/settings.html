@@ -1,0 +1,245 @@
+{% extends "base.html" %}
+{% block title %}Einstellungen – Füllstand-Agent{% endblock %}
+{% block content %}
+<h1>Einstellungen</h1>
+<div class="tabs" id="tabs">
+  <button data-tab="t-source" class="active">Kamera &amp; Quelle</button>
+  <button data-tab="t-class">Klassifikation &amp; Modell</button>
+  <button data-tab="t-ha">Home Assistant</button>
+  <button data-tab="t-wa">WhatsApp</button>
+  <button data-tab="t-sys">Speicher &amp; Sicherheit</button>
+</div>
+<p id="envInfo" class="hint warn" hidden></p>
+<form id="form" autocomplete="off">
+
+<section class="card tab-panel active" id="t-source">
+  <h2>Bildquelle</h2>
+  <div class="form-grid">
+    <label class="field"><span>Automatische Quelle</span>
+      <select name="source.type"><option value="rtsp">Reolink-Kamera (RTSP)</option><option value="dummy">Dummy (Demobilder)</option><option value="none">Keine (nur Upload)</option></select></label>
+    <label class="field"><span>Abrufintervall (Sekunden, min. 5)</span><input type="number" min="5" name="source.interval_s"></label>
+    <label class="field"><span>Dummy-Bildordner</span><input name="source.dummy_dir"></label>
+  </div>
+  <h2>Reolink-Kamera</h2>
+  <label class="field"><span>RTSP-URL – Platzhalter <code>{user}</code>/<code>{password}</code> erlaubt</span>
+    <input name="camera.rtsp_url" placeholder="rtsp://{user}:{password}@KAMERA-IP:554/h264Preview_01_sub"></label>
+  <div class="form-grid">
+    <label class="field"><span>Benutzer</span><input name="camera.username"></label>
+    <label class="field"><span>Passwort <small data-secret="camera.password"></small></span><input type="password" name="camera.password" placeholder="unverändert lassen"></label>
+    <label class="field"><span>Transport</span><select name="camera.transport"><option value="tcp">TCP (empfohlen)</option><option value="udp">UDP</option></select></label>
+    <label class="field"><span>Backend</span><select name="camera.backend"><option value="opencv">OpenCV</option><option value="ffmpeg">ffmpeg (Prozess)</option></select></label>
+    <label class="field"><span>Timeout (s)</span><input type="number" min="1" name="camera.timeout_s"></label>
+    <label class="field"><span>Wiederholungen</span><input type="number" min="0" max="10" name="camera.retries"></label>
+  </div>
+  <label class="check"><input type="checkbox" name="camera.http_fallback"> Reolink-HTTP-Snapshot als Fallback (<code>/cgi-bin/api.cgi?cmd=Snap</code>)</label>
+  <div class="form-grid">
+    <label class="field"><span>HTTP-Host (leer = aus RTSP-URL)</span><input name="camera.http_host" placeholder="KAMERA-IP"></label>
+    <label class="field"><span>Kanal</span><input type="number" min="0" name="camera.http_channel"></label>
+    <label class="check"><input type="checkbox" name="camera.http_https"> HTTPS verwenden</label>
+  </div>
+  <div class="row"><button type="button" id="testCam">📷 Kamera testen</button><span class="small muted">Testet mit den <b>gespeicherten</b> Einstellungen.</span></div>
+  <img id="camImg" class="snap" style="margin-top:.8rem; max-width:480px" hidden alt="Kamerabild">
+</section>
+
+<section class="card tab-panel" id="t-class">
+  <h2>Klassifikator</h2>
+  <div class="form-grid">
+    <label class="field"><span>Verfahren</span><select name="classifier.engine"><option value="rules">Regel-Logik (OpenCV)</option><option value="tflite">TensorFlow-Lite-Modell (Fallback: Regeln)</option></select></label>
+    <label class="field"><span>Min. Modell-Konfidenz (darunter Regeln)</span><input type="number" step="0.05" min="0" max="1" name="classifier.tflite_min_confidence"></label>
+    <label class="field"><span>Glättung: Fenster N (Aufnahmen)</span><input type="number" min="1" max="50" name="smoothing.window"></label>
+    <label class="field"><span>Glättung: nötige Stimmen für Wechsel</span><input type="number" min="1" max="50" name="smoothing.min_votes"></label>
+  </div>
+  <p class="small muted">ROI und Schwellwerte der Regel-Logik: Seite <a href="{{ url_for('pages.calibration') }}">Kalibrierung</a>.</p>
+  <h2>TFLite-Modell</h2>
+  <div id="modelInfo" class="small">…</div>
+  <div class="form-grid" style="margin-top:.6rem">
+    <label class="field"><span>Modell (.tflite)</span><input type="file" id="mFile" accept=".tflite"></label>
+    <label class="field"><span>model.json oder labels.txt (optional)</span><input type="file" id="mMeta" accept=".json,.txt"></label>
+  </div>
+  <div class="row"><button type="button" id="mUpload">⬆️ Modell hochladen</button><button type="button" class="danger" id="mDelete">Modell entfernen</button></div>
+  <p class="hint">Training: <code>python scripts/train_model.py</code> (auf PC oder Pi mit TensorFlow) bzw. mit dem
+    exportierten ZIP aus der Galerie. Ergebnis <code>model.tflite</code> + <code>model.json</code> hier hochladen.</p>
+</section>
+
+<section class="card tab-panel" id="t-ha">
+  <h2>Variante A: REST-API mit Long-Lived Token (empfohlen)</h2>
+  <p class="hint">Der Agent schreibt den Status direkt als Entität (z. B. <code>sensor.fuellstand</code>) in Home Assistant –
+    ohne Webhook-Automation. Token in HA erzeugen: <i>Profil → Sicherheit → Langlebige Zugangstoken</i>
+    (am besten mit einem eigenen HA-Benutzer). Den Token bevorzugt in der <code>.env</code> als
+    <code>FA__HOMEASSISTANT__TOKEN=…</code> hinterlegen.</p>
+  <label class="check"><input type="checkbox" name="homeassistant.enabled"> Aktiv</label>
+  <div class="form-grid">
+    <label class="field"><span>Home-Assistant-URL</span><input name="homeassistant.url" placeholder="http://homeassistant.local:8123"></label>
+    <label class="field"><span>Long-Lived Token <small data-secret="homeassistant.token"></small></span><input type="password" name="homeassistant.token" placeholder="unverändert lassen"></label>
+    <label class="field"><span>Entitäts-ID</span><input name="homeassistant.entity_id" placeholder="sensor.fuellstand"></label>
+    <label class="field"><span>Anzeigename</span><input name="homeassistant.friendly_name"></label>
+    <label class="field"><span>Erneut senden alle … s (0 = nur bei Wechsel)</span><input type="number" min="0" name="homeassistant.push_interval_s"></label>
+    <label class="check"><input type="checkbox" name="homeassistant.verify_ssl"> SSL-Zertifikat prüfen</label>
+  </div>
+  <div class="row"><button type="button" id="testHa">🏠 Home Assistant testen</button></div>
+
+  <h2 style="margin-top:1.4rem">Variante B: Webhook</h2>
+  <label class="check"><input type="checkbox" name="webhook.enabled"> Webhook aktiv</label>
+  <label class="field"><span>Webhook-URLs (eine pro Zeile)</span><textarea name="webhook.urls" data-list placeholder="http://homeassistant.local:8123/api/webhook/fuellstand_geheim123"></textarea></label>
+  <div class="form-grid">
+    <label class="check"><input type="checkbox" name="webhook.on_change"> Bei Statuswechsel senden</label>
+    <label class="field"><span>Zusätzlich periodisch alle … s (0 = aus)</span><input type="number" min="0" name="webhook.periodic_s"></label>
+    <label class="field"><span>Timeout (s)</span><input type="number" min="1" name="webhook.timeout_s"></label>
+    <label class="field"><span>Wiederholungen</span><input type="number" min="0" max="5" name="webhook.retries"></label>
+    <label class="check"><input type="checkbox" name="webhook.include_image_url"> Bild-URL mitsenden</label>
+  </div>
+  <div class="row"><button type="button" id="testWh">🔔 Webhook testen</button></div>
+
+  <h2 style="margin-top:1.4rem">Variante C: HA fragt ab (REST-Sensor)</h2>
+  <p class="small">HA ruft <code>GET /api/status</code> ab – Beispiel-YAML in der README.</p>
+  <label class="field"><span>Öffentliche Basis-URL des Agents (für Bild-Links)</span><input name="general.public_base_url" placeholder="http://raspberrypi.local:8080"></label>
+</section>
+
+<section class="card tab-panel" id="t-wa">
+  <h2>WhatsApp-Benachrichtigung</h2>
+  <p class="hint warn">WAHA und CallMeBot nutzen inoffizielle Wege über WhatsApp Web. Das verstößt ggf. gegen die
+    WhatsApp-Nutzungsbedingungen und kann zur Sperrung der Nummer führen – am besten eine Zweitnummer verwenden.
+    Twilio nutzt die offizielle WhatsApp Business API (kostenpflichtig).</p>
+  <label class="check"><input type="checkbox" name="whatsapp.enabled"> Aktiv</label>
+  <div class="form-grid">
+    <label class="field"><span>Anbieter</span><select name="whatsapp.provider"><option value="waha">WAHA (self-hosted)</option><option value="callmebot">CallMeBot</option><option value="twilio">Twilio</option></select></label>
+    <label class="field"><span>Mindestabstand zwischen Nachrichten (s)</span><input type="number" min="0" name="whatsapp.min_interval_s"></label>
+  </div>
+  <div class="row" style="margin-bottom:.6rem"><span class="small muted">Benachrichtigen bei Übergang nach:</span>
+    {% for l in LABELS %}<label class="check" style="margin:0"><input type="checkbox" name="whatsapp.notify_on" value="{{ l }}" data-multi> {{ l }}</label>{% endfor %}</div>
+  <label class="check"><input type="checkbox" name="whatsapp.notify_errors"> Auch bei Fehlern (Kamera nicht erreichbar)</label>
+  <label class="check"><input type="checkbox" name="whatsapp.send_image"> Bild mitsenden (WAHA: nur mit sendImage-Unterstützung, sonst Text)</label>
+  <h2>Vorlagen</h2>
+  <p class="small muted">Platzhalter: <code>{label}</code> <code>{previous}</code> <code>{confidence}</code> <code>{time}</code> <code>{source}</code> <code>{message}</code></p>
+  {% for l in LABELS + ['error'] %}
+  <label class="field"><span>{{ 'Fehler' if l == 'error' else '→ ' + l }}</span><input name="whatsapp.templates.{{ l }}"></label>
+  {% endfor %}
+  <h2>WAHA</h2>
+  <div class="form-grid">
+    <label class="field"><span>Basis-URL</span><input name="whatsapp.waha.base_url" placeholder="http://WAHA-HOST:3000"></label>
+    <label class="field"><span>Session</span><input name="whatsapp.waha.session"></label>
+    <label class="field"><span>API-Key <small data-secret="whatsapp.waha.api_key"></small></span><input type="password" name="whatsapp.waha.api_key" placeholder="unverändert lassen"></label>
+  </div>
+  <label class="field"><span>Chat-IDs (eine pro Zeile, z. B. 490000000000@c.us oder Gruppen-ID …@g.us)</span><textarea name="whatsapp.waha.chat_ids" data-list></textarea></label>
+  <h2>CallMeBot</h2>
+  <div class="form-grid">
+    <label class="field"><span>Telefonnummer (+49…)</span><input name="whatsapp.callmebot.phone"></label>
+    <label class="field"><span>API-Key <small data-secret="whatsapp.callmebot.api_key"></small></span><input type="password" name="whatsapp.callmebot.api_key" placeholder="unverändert lassen"></label>
+  </div>
+  <h2>Twilio</h2>
+  <div class="form-grid">
+    <label class="field"><span>Account SID</span><input name="whatsapp.twilio.account_sid"></label>
+    <label class="field"><span>Auth Token <small data-secret="whatsapp.twilio.auth_token"></small></span><input type="password" name="whatsapp.twilio.auth_token" placeholder="unverändert lassen"></label>
+    <label class="field"><span>Absender (+1415…)</span><input name="whatsapp.twilio.from_number"></label>
+  </div>
+  <label class="field"><span>Empfänger (eine Nummer pro Zeile)</span><textarea name="whatsapp.twilio.to_numbers" data-list></textarea></label>
+  <div class="row"><button type="button" id="testWa">💬 WhatsApp-Testnachricht</button><span class="small muted">Nutzt die gespeicherten Einstellungen.</span></div>
+</section>
+
+<section class="card tab-panel" id="t-sys">
+  <h2>Trainingsdaten-Speicher</h2>
+  <label class="check"><input type="checkbox" name="storage.save_images"> Jedes Kamerabild als Trainingsbild speichern</label>
+  <div class="form-grid">
+    <label class="field"><span>Max. Anzahl Bilder</span><input type="number" min="0" name="storage.max_images"></label>
+    <label class="field"><span>Max. Speicher (MB)</span><input type="number" min="0" name="storage.max_mb"></label>
+    <label class="field"><span>JPEG-Qualität</span><input type="number" min="50" max="100" name="storage.jpeg_quality"></label>
+  </div>
+  <p class="small muted">Bei Überschreitung werden die ältesten <b>unbestätigten</b> Bilder zuerst gelöscht.</p>
+  <h2>Zugriffsschutz</h2>
+  <label class="check"><input type="checkbox" name="auth.enabled"> Anmeldung (Basic-Auth) aktivieren</label>
+  <div class="form-grid">
+    <label class="field"><span>Benutzer</span><input name="auth.username"></label>
+    <label class="field"><span>Passwort <small data-secret="auth.password"></small></span><input type="password" name="auth.password" placeholder="unverändert lassen"></label>
+    <label class="field"><span>API-Token (für /api/*) <small data-secret="auth.api_token"></small></span><input type="password" name="auth.api_token" placeholder="unverändert lassen"></label>
+  </div>
+  <label class="check"><input type="checkbox" name="auth.status_public"> <code>/api/status</code> ohne Anmeldung erlauben</label>
+</section>
+
+<div class="row end" style="margin-top:1rem"><button class="primary" id="save">💾 Einstellungen speichern</button></div>
+</form>
+{% endblock %}
+{% block scripts %}
+<script>
+const form = document.getElementById("form");
+const getP = (o, path) => path.split(".").reduce((a, p) => (a == null ? undefined : a[p]), o);
+const setP = (o, path, v) => { const ps = path.split("."); const last = ps.pop(); ps.reduce((a, p) => (a[p] = a[p] || {}), o)[last] = v; };
+
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button, .tab-panel").forEach(x => x.classList.remove("active"));
+  b.classList.add("active"); document.getElementById(b.dataset.tab).classList.add("active");
+});
+
+function fill(cfg) {
+  form.querySelectorAll("[name]").forEach(el => {
+    const v = getP(cfg, el.name);
+    if (el.dataset.multi !== undefined) el.checked = (v || []).includes(el.value);
+    else if (el.type === "checkbox") el.checked = !!v;
+    else if (el.type === "password") el.value = "";
+    else if (el.dataset.list !== undefined) el.value = (v || []).join("\n");
+    else if (el.type !== "file") el.value = v ?? "";
+  });
+  document.querySelectorAll("[data-secret]").forEach(el => {
+    el.textContent = getP(cfg, el.dataset.secret + "_set") ? "(gesetzt)" : "(nicht gesetzt)";
+  });
+  const env = cfg._env_keys || [];
+  const info = document.getElementById("envInfo");
+  info.hidden = !env.length;
+  info.innerHTML = "Folgende Werte kommen aus Umgebungsvariablen/.env und haben Vorrang vor der Weboberfläche: " + env.map(k => `<code>${FA.esc(k)}</code>`).join(", ");
+}
+function collect() {
+  const out = {};
+  form.querySelectorAll("[name]").forEach(el => {
+    if (el.type === "file") return;
+    if (el.dataset.multi !== undefined) {
+      const cur = getP(out, el.name) || []; if (el.checked) cur.push(el.value); setP(out, el.name, cur); return;
+    }
+    let v;
+    if (el.type === "checkbox") v = el.checked;
+    else if (el.type === "number") { if (el.value === "") return; v = parseFloat(el.value); }
+    else if (el.dataset.list !== undefined) v = el.value.split("\n").map(s => s.trim()).filter(Boolean);
+    else v = el.value.trim();
+    setP(out, el.name, v);
+  });
+  return out;
+}
+async function load() { fill(await FA.api("/api/settings")); loadModel(); }
+async function loadModel() {
+  const m = await FA.api("/api/model");
+  document.getElementById("modelInfo").innerHTML =
+    `TFLite-Laufzeit: ${m.runtime_available ? "✔ installiert" : "✖ nicht installiert"} · Modell: ${m.model_present ? "vorhanden" : "keins"} · ` +
+    (m.loaded ? `<span class="badge l-voll">geladen</span> Labels: ${m.labels.join(", ")} · Eingabe: ${m.input_shape.join("×")}` :
+      (m.error ? `<span class="badge lv-warning">nicht aktiv</span> ${FA.esc(m.error)}` : ""));
+}
+document.getElementById("save").onclick = e => { e.preventDefault(); FA.withBusy(e.target, async () => {
+  await FA.api("/api/settings", { json: collect() });
+  FA.toast("Einstellungen gespeichert", "ok"); load();
+}); };
+const tester = (id, url, okMsg) => document.getElementById(id).onclick = e => FA.withBusy(e.target, async () => {
+  const d = await FA.api(url, { method: "POST" });
+  FA.toast(okMsg(d), "ok");
+  return d;
+});
+tester("testWh", "/api/test/webhook", d => "Webhook: " + d.results.map(r => `${r.ok ? "OK" : "Fehler"} (${r.info})`).join(", "));
+tester("testWa", "/api/test/whatsapp", d => "WhatsApp: " + d.info);
+tester("testHa", "/api/test/homeassistant", d => "Home Assistant: " + d.info);
+document.getElementById("testCam").onclick = e => FA.withBusy(e.target, async () => {
+  const d = await FA.api("/api/test/camera", { method: "POST" });
+  const img = document.getElementById("camImg"); img.src = d.image; img.hidden = false;
+  FA.toast(`Kamera OK (${d.width}×${d.height})`, "ok");
+});
+document.getElementById("mUpload").onclick = e => FA.withBusy(e.target, async () => {
+  const f = document.getElementById("mFile").files[0], meta = document.getElementById("mMeta").files[0];
+  if (!f) throw new Error("Bitte eine .tflite-Datei wählen");
+  const fd = new FormData(); fd.append("model", f);
+  if (meta) fd.append(meta.name.endsWith(".json") ? "meta" : "labels", meta);
+  const d = await FA.api("/api/model/upload", { method: "POST", body: fd });
+  FA.toast(d.model.loaded ? "Modell geladen" : "Modell hochgeladen, aber nicht ladbar: " + d.model.error, d.model.loaded ? "ok" : "err");
+  loadModel();
+});
+document.getElementById("mDelete").onclick = e => FA.withBusy(e.target, async () => {
+  if (!confirm("Modell wirklich entfernen?")) return;
+  await FA.api("/api/model", { method: "DELETE" }); loadModel();
+});
+load().catch(err => FA.toast(err.message, "err"));
+</script>
+{% endblock %}

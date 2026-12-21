@@ -1,0 +1,12 @@
+{
+  "labels": [
+    "voll",
+    "fast leer",
+    "leer"
+  ],
+  "preprocess": "0_255",
+  "use_roi": true,
+  "input_size": 96,
+  "arch": "cnn",
+  "samples": 75
+}

@@ -1,9 +1,31 @@
+# Python
 __pycache__/
-*.pyc
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# Virtuelle Umgebungen
 .venv/
 venv/
+env/
+*env/
+
+# Geheimnisse und lokale Konfiguration
 .env
+.env.*
+!.env.example
 config.yaml
+
+# Laufzeitdaten (DB, Logs, Trainingsbilder, Modelle)
 data/
-.pytest_cache/
+modell/
+*.db
+*.sqlite
+*.log
+*.tflite
+!tests/fixtures/demo_model/*.tflite
+
+# Archive und Sonstiges
 *.zip
+.abacus.donotdelete
+.DS_Store
