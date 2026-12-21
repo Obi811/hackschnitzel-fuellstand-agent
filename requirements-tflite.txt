@@ -1,0 +1,4 @@
+# Optional: TensorFlow-Lite-Laufzeit für die Modell-Klassifikation.
+# ai-edge-litert ist der Nachfolger von tflite-runtime (ARM64-Wheels für Python 3.9–3.12).
+ai-edge-litert>=1.0 ; platform_machine == "aarch64" or platform_machine == "x86_64"
+# Alternative (ältere Python-Versionen):  pip install tflite-runtime

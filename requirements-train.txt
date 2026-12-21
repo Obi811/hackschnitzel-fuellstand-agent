@@ -1,0 +1,3 @@
+# Nur für das Training (PC empfohlen; auf dem Pi 4/5 64-bit möglich, aber langsam)
+-r requirements.txt
+tensorflow>=2.15

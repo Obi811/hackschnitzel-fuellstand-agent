@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Dashboard – Füllstand-Agent{% endblock %}
+{% block content %}
+<h1>Dashboard</h1>
+<div class="grid">
+  <section class="card">
+    <h2>Aktueller Status</h2>
+    <div id="statusBig" class="status-big">–</div>
+    <dl class="kv">
+      <dt>Konfidenz</dt><dd id="sConf">–</dd>
+      <dt>Rohwert (letztes Bild)</dt><dd id="sRaw">–</dd>
+      <dt>Zeitpunkt</dt><dd id="sTime">–</dd>
+      <dt>Quelle</dt><dd id="sSource">–</dd>
+      <dt>Klassifikator</dt><dd id="sEngine">–</dd>
+      <dt>Kamera</dt><dd id="sCam">–</dd>
+      <dt>Nächster Abruf</dt><dd id="sNext">–</dd>
+    </dl>
+    <p id="sNote" class="hint warn" hidden></p>
+    <div class="row" style="margin-top:1rem">
+      <button class="primary" id="btnCapture">📷 Jetzt aufnehmen</button>
+      <a class="btn" href="{{ url_for('pages.upload') }}">⬆️ Bild hochladen</a>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Letztes Bild</h2>
+    <img id="lastImg" class="snap" alt="Noch kein Bild vorhanden">
+    <div class="row small muted" style="margin-top:.5rem">
+      <span id="imgInfo"></span>
+      <span style="margin-left:auto">Korrigieren:</span>
+      {% for l in LABELS %}<button class="small" data-fix="{{ l }}">{{ l }}</button>{% endfor %}
+    </div>
+  </section>
+</div>
+
+<section class="card" style="margin-top:1rem">
+  <div class="row">
+    <h2 style="margin:0">Verlauf</h2>
+    <select id="hours" style="margin-left:auto">
+      <option value="6">6 Stunden</option><option value="24" selected>24 Stunden</option>
+      <option value="168">7 Tage</option><option value="720">30 Tage</option>
+    </select>
+  </div>
+  <div class="chart-wrap"><canvas id="chart"></canvas></div>
+  <p class="small muted">Linie = geglätteter Status, Punkte = Einzelergebnisse, graue Linie = Konfidenz.</p>
+</section>
+
+<section class="card" style="margin-top:1rem">
+  <div class="row"><h2 style="margin:0">Letzte Ereignisse</h2><a style="margin-left:auto" href="{{ url_for('pages.events') }}">Alle anzeigen →</a></div>
+  <div class="table-wrap"><table><tbody id="evBody"></tbody></table></div>
+</section>
+{% endblock %}
+{% block scripts %}
+<script>
+let current = {};
+let historyRows = [];
+async function loadStatus() {
+  try {
+    const s = await FA.api("/api/status");
+    current = s;
+    const big = document.getElementById("statusBig");
+    big.textContent = (s.label || "unbekannt").toUpperCase();
+    big.className = "status-big " + FA.labelClass(s.label);
+    document.getElementById("sConf").textContent = FA.pct(s.confidence);
+    document.getElementById("sRaw").innerHTML = s.raw_label ? FA.badge(s.raw_label) + (s.score != null ? ` <span class="muted small">Score ${s.score.toFixed(3)}</span>` : "") : "–";
+    document.getElementById("sTime").textContent = FA.fmtTime(s.timestamp);
+    document.getElementById("sSource").textContent = s.source || "–";
+    document.getElementById("sEngine").textContent = (s.engine || "–") + (s.engine_setting && s.engine_setting !== s.engine ? ` (eingestellt: ${s.engine_setting})` : "");
+    document.getElementById("sCam").innerHTML = s.source_type === "rtsp"
+      ? (s.camera_ok === false ? `<span class="badge lv-error">nicht erreichbar</span> <span class="small">${FA.esc(s.last_error)}</span>` : s.camera_ok ? '<span class="badge l-voll">OK</span>' : "–")
+      : `<span class="muted">Quelle: ${FA.esc(s.source_type)}</span>`;
+    document.getElementById("sNext").textContent = s.source_type === "none" ? "automatischer Abruf aus" : FA.fmtTime(s.next_capture);
+    const note = document.getElementById("sNote");
+    note.hidden = !s.note; note.textContent = s.note || "";
+    const img = document.getElementById("lastImg");
+    if (s.image_id) {
+      const src = `/api/images/${s.image_id}/file`;
+      if (!img.src.endsWith(src)) img.src = src;
+      img.onclick = () => FA.lightbox(src);
+      document.getElementById("imgInfo").textContent = `Bild #${s.image_id}`;
+    }
+  } catch (e) { FA.toast(e.message, "err"); }
+}
+async function loadHistory() {
+  historyRows = await FA.api("/api/history?hours=" + document.getElementById("hours").value);
+  FA.drawHistory(document.getElementById("chart"), historyRows);
+}
+async function loadEvents() {
+  const d = await FA.api("/api/events?limit=8");
+  document.getElementById("evBody").innerHTML = d.events.map(e =>
+    `<tr><td class="small muted" style="white-space:nowrap">${FA.fmtTime(e.ts)}</td>
+     <td><span class="badge lv-${e.level}">${FA.esc(d.levels[e.level] || e.level)}</span></td>
+     <td class="small">${FA.esc(d.categories[e.category] || e.category)}</td><td>${FA.esc(e.message)}</td></tr>`).join("")
+    || '<tr><td class="muted">Keine Ereignisse</td></tr>';
+}
+document.getElementById("btnCapture").onclick = e => FA.withBusy(e.target, async () => {
+  const r = await FA.api("/api/capture", { method: "POST" });
+  FA.toast(`Aufnahme: ${r.status.raw_label} (${FA.pct(r.status.confidence)})`, "ok");
+  refresh();
+});
+document.querySelectorAll("[data-fix]").forEach(b => b.onclick = () => FA.withBusy(b, async () => {
+  if (!current.image_id) throw new Error("Kein Bild vorhanden");
+  await FA.api(`/api/images/${current.image_id}/label`, { json: { label: b.dataset.fix } });
+  FA.toast(`Bild #${current.image_id} als „${b.dataset.fix}“ gespeichert (Trainingsdaten)`, "ok");
+  loadEvents();
+}));
+document.getElementById("hours").onchange = loadHistory;
+window.addEventListener("resize", () => FA.drawHistory(document.getElementById("chart"), historyRows));
+function refresh() { loadStatus(); loadHistory(); loadEvents(); }
+refresh();
+setInterval(refresh, 15000);
+</script>
+{% endblock %}

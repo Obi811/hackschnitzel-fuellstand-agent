@@ -1,0 +1,117 @@
+# Füllstand-Agent – Beispielkonfiguration
+# Kopieren nach config.yaml. Änderungen über die Weboberfläche werden hier gespeichert.
+# Geheimnisse (Passwörter, Tokens) besser in .env eintragen (siehe .env.example).
+general:
+  data_dir: data
+  timezone_label: Lokalzeit
+  public_base_url: ''
+web:
+  host: 0.0.0.0
+  port: 8080
+auth:
+  enabled: false
+  username: admin
+  password: ''
+  api_token: ''
+  status_public: false
+source:
+  type: dummy
+  interval_s: 60
+  dummy_dir: demo_images
+camera:
+  rtsp_url: ''
+  username: ''
+  password: ''
+  transport: tcp
+  timeout_s: 10
+  retries: 2
+  backend: opencv
+  http_fallback: false
+  http_host: ''
+  http_channel: 0
+  http_https: false
+classifier:
+  engine: rules
+  tflite_min_confidence: 0.5
+rules:
+  roi:
+    x: 0.25
+    y: 0.15
+    w: 0.5
+    h: 0.75
+  hsv_lower:
+  - 5
+  - 60
+  - 40
+  hsv_upper:
+  - 30
+  - 255
+  - 230
+  weight_color: 1.0
+  weight_brightness: 0.0
+  weight_edges: 0.0
+  invert_brightness: true
+  edge_norm: 0.25
+  canny_low: 50
+  canny_high: 150
+  threshold_voll: 0.55
+  threshold_fast_leer: 0.15
+  hysteresis: 0.03
+  blur: 5
+smoothing:
+  window: 3
+  min_votes: 2
+storage:
+  save_images: true
+  max_images: 5000
+  max_mb: 2000
+  jpeg_quality: 85
+webhook:
+  enabled: false
+  urls: []
+  on_change: true
+  periodic_s: 0
+  timeout_s: 5
+  retries: 2
+  include_image_url: true
+homeassistant:
+  enabled: false
+  url: ''
+  token: ''
+  entity_id: sensor.fuellstand
+  friendly_name: Füllstand
+  push_interval_s: 300
+  timeout_s: 5
+  verify_ssl: true
+whatsapp:
+  enabled: false
+  provider: waha
+  notify_on:
+  - fast leer
+  - leer
+  notify_errors: false
+  min_interval_s: 900
+  send_image: false
+  templates:
+    voll: '✅ Füllstand: VOLL ({confidence}%) – {time}'
+    fast leer: '⚠️ Füllstand: FAST LEER ({confidence}%) – bitte nachfüllen. {time}'
+    leer: '🚨 Füllstand: LEER ({confidence}%) – sofort nachfüllen! {time}'
+    error: '❗ Füllstand-Agent: {message} – {time}'
+  waha:
+    base_url: http://localhost:3000
+    session: default
+    api_key: ''
+    chat_ids: []
+  callmebot:
+    phone: ''
+    api_key: ''
+  twilio:
+    account_sid: ''
+    auth_token: ''
+    from_number: ''
+    to_numbers: []
+logging:
+  file: data/logs/fuellstand.log
+  max_bytes: 1000000
+  backups: 5
+  level: INFO

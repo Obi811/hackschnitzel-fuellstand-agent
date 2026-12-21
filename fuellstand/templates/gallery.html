@@ -1,0 +1,110 @@
+{% extends "base.html" %}
+{% block title %}Galerie – Füllstand-Agent{% endblock %}
+{% block content %}
+<h1>Galerie &amp; Labeling</h1>
+<section class="card">
+  <div class="row">
+    <select id="fLabel"><option value="">Alle Labels</option>{% for l in LABELS %}<option>{{ l }}</option>{% endfor %}</select>
+    <select id="fVerified"><option value="">Alle Bilder</option><option value="0">Nur unbestätigte (KI-Label)</option><option value="1">Nur bestätigte</option></select>
+    <select id="fSource"><option value="">Alle Quellen</option><option value="kamera">Kamera</option><option value="upload">Upload</option><option value="dummy">Dummy</option></select>
+    <span id="stats" class="small muted"></span>
+    <span style="margin-left:auto"></span>
+    <a class="btn" id="exportAll" href="/api/export.zip">⬇️ ZIP (alle)</a>
+    <a class="btn" href="/api/export.zip?verified=1">⬇️ ZIP (bestätigte)</a>
+  </div>
+  <div class="row" style="margin-top:.7rem">
+    <span class="small muted">Auswahl (<span id="selCount">0</span>):</span>
+    {% for l in LABELS %}<button data-bulk="{{ l }}">als „{{ l }}“</button>{% endfor %}
+    <button class="danger" id="bulkDelete">Löschen</button>
+    <button id="selAll">Alle auf Seite wählen</button>
+    <button id="selNone">Auswahl aufheben</button>
+  </div>
+  <p class="hint">Bilder ohne ✔ tragen das von der KI/Regel vergebene Label. Durch Anklicken eines Labels wird das Bild
+    bestätigt bzw. korrigiert und in den passenden Ordner <code>data/train/&lt;label&gt;/</code> verschoben.</p>
+</section>
+<div id="gallery" class="gallery" style="margin-top:1rem"></div>
+<div class="row end" style="margin-top:1rem">
+  <button id="prev">← Neuere</button><span id="pageInfo" class="small muted"></span><button id="next">Ältere →</button>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const fLabel = document.getElementById("fLabel"), fVerified = document.getElementById("fVerified"), fSource = document.getElementById("fSource");
+let page = 1, perPage = 48, total = 0;
+const selected = new Set();
+function q() {
+  const p = new URLSearchParams({ page, per_page: perPage });
+  const l = fLabel.value, v = fVerified.value, s = fSource.value;
+  if (l) p.set("label", l); if (v) p.set("verified", v); if (s) p.set("source", s);
+  return p;
+}
+function updateSel() {
+  document.getElementById("selCount").textContent = selected.size;
+  document.querySelectorAll(".tile").forEach(t => t.classList.toggle("selected", selected.has(+t.dataset.id)));
+}
+async function load() {
+  try {
+    const d = await FA.api("/api/images?" + q());
+    total = d.total;
+    const mb = (d.stats.bytes / 1048576).toFixed(1);
+    document.getElementById("stats").textContent = `${d.total} Treffer · gesamt ${d.stats.total} Bilder, ${mb} MB`;
+    document.getElementById("exportAll").href = "/api/export.zip" + (fLabel.value ? "?label=" + encodeURIComponent(fLabel.value) : "");
+    document.getElementById("gallery").innerHTML = d.images.map(i => `
+      <div class="tile" data-id="${i.id}">
+        <img loading="lazy" src="/api/images/${i.id}/file" alt="Bild ${i.id}">
+        <div class="meta">
+          <div class="row">${FA.badge(i.label)} ${i.verified ? '<span title="bestätigt">✔</span>' : '<span class="muted" title="nicht bestätigt">KI</span>'}
+            <label style="margin-left:auto"><input type="checkbox" class="sel" ${selected.has(i.id) ? "checked" : ""}> wählen</label></div>
+          <div class="muted">#${i.id} · ${FA.fmtTime(i.ts)} · ${FA.esc(i.source)}</div>
+          <div class="muted">Vorhersage: ${FA.esc(i.predicted_label || "–")} (${FA.pct(i.confidence)})</div>
+          <div class="actions">
+            ${window.FA_LABELS.map(l => `<button data-label="${l}" ${l === i.label && i.verified ? "disabled" : ""}>${l}</button>`).join("")}
+            <button data-del title="Löschen">🗑</button>
+          </div>
+        </div>
+      </div>`).join("") || '<p class="muted">Keine Bilder gefunden.</p>';
+    const pages = Math.max(1, Math.ceil(total / perPage));
+    document.getElementById("pageInfo").textContent = `Seite ${page} / ${pages}`;
+    document.getElementById("prev").disabled = page <= 1;
+    document.getElementById("next").disabled = page >= pages;
+    updateSel();
+  } catch (e) { FA.toast(e.message, "err"); }
+}
+document.getElementById("gallery").addEventListener("click", async ev => {
+  const tile = ev.target.closest(".tile"); if (!tile) return;
+  const id = +tile.dataset.id;
+  if (ev.target.tagName === "IMG") return FA.lightbox(ev.target.src);
+  if (ev.target.classList.contains("sel")) { ev.target.checked ? selected.add(id) : selected.delete(id); return updateSel(); }
+  if (ev.target.dataset.label) {
+    await FA.withBusy(ev.target, async () => {
+      await FA.api(`/api/images/${id}/label`, { json: { label: ev.target.dataset.label } });
+      FA.toast(`Bild #${id} → ${ev.target.dataset.label}`, "ok");
+    });
+    return load();
+  }
+  if (ev.target.hasAttribute("data-del")) {
+    if (!confirm(`Bild #${id} wirklich löschen?`)) return;
+    await FA.withBusy(ev.target, () => FA.api(`/api/images/${id}`, { method: "DELETE" }));
+    selected.delete(id); load();
+  }
+});
+document.querySelectorAll("[data-bulk]").forEach(b => b.onclick = () => FA.withBusy(b, async () => {
+  if (!selected.size) throw new Error("Keine Bilder ausgewählt");
+  const r = await FA.api("/api/images/bulk", { json: { ids: [...selected], action: "label", label: b.dataset.bulk } });
+  FA.toast(`${r.count} Bild(er) als „${b.dataset.bulk}“ bestätigt`, "ok");
+  selected.clear(); load();
+}));
+document.getElementById("bulkDelete").onclick = e => FA.withBusy(e.target, async () => {
+  if (!selected.size) throw new Error("Keine Bilder ausgewählt");
+  if (!confirm(`${selected.size} Bild(er) wirklich löschen?`)) return;
+  await FA.api("/api/images/bulk", { json: { ids: [...selected], action: "delete" } });
+  selected.clear(); load();
+});
+document.getElementById("selAll").onclick = () => { document.querySelectorAll(".tile").forEach(t => selected.add(+t.dataset.id)); load(); };
+document.getElementById("selNone").onclick = () => { selected.clear(); load(); };
+document.getElementById("prev").onclick = () => { page--; load(); };
+document.getElementById("next").onclick = () => { page++; load(); };
+[fLabel, fVerified, fSource].forEach(el => el.onchange = () => { page = 1; load(); });
+load();
+</script>
+{% endblock %}

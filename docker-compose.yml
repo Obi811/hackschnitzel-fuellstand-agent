@@ -1,0 +1,26 @@
+services:
+  fuellstand:
+    build: .
+    container_name: fuellstand-agent
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    env_file:
+      - .env
+    environment:
+      - FA__GENERAL__DATA_DIR=/app/data
+      - FA__LOGGING__FILE=/app/data/logs/fuellstand.log
+    volumes:
+      - ./data:/app/data
+
+  # Optional: WAHA (WhatsApp HTTP API) – ARM64-Image für den Raspberry Pi
+  # waha:
+  #   image: devlikeapro/waha:arm
+  #   container_name: waha
+  #   restart: unless-stopped
+  #   ports:
+  #     - "3000:3000"
+  #   environment:
+  #     - WAHA_API_KEY=${WAHA_API_KEY:-}
+  #   volumes:
+  #     - ./waha_sessions:/app/.sessions
