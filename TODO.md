@@ -23,7 +23,6 @@
 ### Projekt
 - [ ] Lizenz festlegen (LICENSE-Datei)
 - [ ] Optional: CI für die Tests (GitHub Actions) – muss manuell angelegt werden
-- [ ] Release-Tag `v1.0.0` nach dem Merge setzen
 
 ## Erledigt
 
@@ -39,3 +38,4 @@
 - [x] `install.sh`, systemd-Unit, Docker
 - [x] 68 automatische Tests
 - [x] Dokumentation: README, CHANGELOG, TODO, docs/ (API, Home Assistant, Kalibrierung, Training)
+- [x] Release `v1.0.0` veröffentlicht (Tag auf dem Merge-Commit von PR #1)
