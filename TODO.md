@@ -21,7 +21,6 @@
 - [ ] TFLite-Modell mit echten Bildern trainieren, einsetzen und mit der Regel-Logik vergleichen
 
 ### Projekt
-- [ ] Lizenz festlegen (LICENSE-Datei)
 - [ ] Optional: CI für die Tests (GitHub Actions) – muss manuell angelegt werden
 
 ## Erledigt
@@ -39,3 +38,4 @@
 - [x] 68 automatische Tests
 - [x] Dokumentation: README, CHANGELOG, TODO, docs/ (API, Home Assistant, Kalibrierung, Training)
 - [x] Release `v1.0.0` veröffentlicht (Tag auf dem Merge-Commit von PR #1)
+- [x] Lizenz festgelegt: MIT (`LICENSE`), Versionsangabe `__version__` im Code
