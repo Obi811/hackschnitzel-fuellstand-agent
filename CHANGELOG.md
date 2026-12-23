@@ -5,6 +5,10 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionier
 
 ## [Unveröffentlicht]
 
+### Hinzugefügt
+- Versionsangabe im Code (`fuellstand.__version__ = "1.0.0"`), zusätzlich als Feld `version` in `GET /api/status`
+- Lizenzdatei `LICENSE` (MIT)
+
 ## [1.0.0] – 2026-12-21
 
 ### Hinzugefügt

@@ -9,6 +9,7 @@ from datetime import datetime
 import cv2
 import numpy as np
 
+from . import __version__
 from .classifier import ClassifierEngine, Smoother
 from .config import LABELS
 from .db import Database
@@ -164,6 +165,7 @@ class Monitor:
             s = dict(self.status)
         s.update({
             "labels": LABELS,
+            "version": __version__,
             "camera_ok": self.camera_ok,
             "last_error": self.last_error,
             "source_type": self.config.get("source", "type"),

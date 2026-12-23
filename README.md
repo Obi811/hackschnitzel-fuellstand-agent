@@ -444,4 +444,4 @@ CHANGELOG.md, TODO.md Versionshistorie, offene Aufgaben
 
 ## Lizenz
 
-Noch keine Lizenz festgelegt (siehe [TODO.md](TODO.md)). Bis dahin gelten die gesetzlichen Urheberrechte des Autors.
+MIT-Lizenz – siehe [LICENSE](LICENSE).

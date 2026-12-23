@@ -35,6 +35,7 @@ Aktueller geglätteter Status, gedacht für den Home-Assistant-REST-Sensor.
 | `camera_ok`, `last_error` | Kamerazustand und letzter Fehlertext |
 | `source_type`, `interval_s`, `engine_setting`, `next_capture` | aktuelle Einstellungen bzw. nächster Abruf |
 | `labels` | Liste der möglichen Labels |
+| `version` | Version des Agenten (z. B. `1.0.0`) |
 
 ### `GET /api/history?hours=24`
 Messwerte für das Diagramm (maximal 90 Tage). Liste von `{ts, label, raw_label, confidence, score}`.

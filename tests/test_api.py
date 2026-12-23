@@ -24,6 +24,8 @@ def test_status_and_capture(app_factory):
     r = c.post("/api/capture")
     assert r.status_code == 200 and r.json["status"]["label"] == "voll"
     s = c.get("/api/status").json
+    from fuellstand import __version__
+    assert s["version"] == __version__ == "1.0.0"
     assert s["label"] == "voll" and s["source"] == "dummy" and 0 < s["confidence"] <= 1 and s["timestamp"]
     assert len(c.get("/api/history").json) == 1
 
