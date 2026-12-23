@@ -1,0 +1,388 @@
+{% extends "base.html" %}
+{% block title %}Einrichtung – Füllstand-Agent{% endblock %}
+{% block content %}
+<div class="wizard">
+  <h1>🧙 Einrichtungsassistent</h1>
+  <ol class="steps" id="steps">
+    <li data-s="0">Zugang</li><li data-s="1">Kamera</li><li data-s="2">Bildausschnitt</li>
+    <li data-s="3">Prüfung</li><li data-s="4">Benachrichtigung</li><li data-s="5">Fertig</li>
+  </ol>
+  <p id="envInfo" class="hint warn" hidden></p>
+
+  <!-- 1: Zugang -->
+  <section class="card wstep" data-step="0">
+    <h2>Willkommen! Zuerst der Zugangsschutz</h2>
+    <p class="hint">Der Füllstand-Agent ist über das Heimnetz erreichbar. Lege einen Benutzer und ein Passwort fest –
+      nach Abschluss der Einrichtung fragt der Browser danach. Das Passwort wird nur auf diesem Gerät in der
+      <code>.env</code> gespeichert (nicht in der config.yaml).</p>
+    <div class="form-grid">
+      <label class="field"><span>Benutzername</span><input name="auth.username" autocomplete="username" required></label>
+      <label class="field"><span>Passwort (mind. 6 Zeichen) <small data-secret="auth.password"></small></span>
+        <input type="password" name="auth.password" autocomplete="new-password" data-placeholder-set="unverändert lassen"></label>
+      <label class="field"><span>Passwort wiederholen</span><input type="password" id="pw2" autocomplete="new-password"></label>
+    </div>
+  </section>
+
+  <!-- 2: Kamera -->
+  <section class="card wstep" data-step="1" hidden>
+    <h2>Kamera verbinden</h2>
+    <p class="hint">Trage die Adresse deiner Reolink-Kamera ein. Die IP findest du in der Reolink-App unter
+      <i>Geräteinfo → Netzwerk</i> oder im Router. In der Kamera muss <b>RTSP</b> aktiviert sein
+      (<i>Einstellungen → Netzwerk → Erweitert → Server-Einstellungen</i>).</p>
+    <div class="row" style="margin-bottom:.6rem">
+      <button type="button" id="discover">🔎 Kamera im Netzwerk suchen</button>
+      <span class="small muted">sucht per ONVIF (kein Portscan); dauert ca. 3 Sekunden</span>
+    </div>
+    <div id="found" class="found"></div>
+    <div class="form-grid">
+      <label class="field"><span>IP-Adresse oder Hostname</span><input name="camera.host" placeholder="z. B. KAMERA-IP" inputmode="url" autocapitalize="off"></label>
+      <label class="field"><span>Kamera-Benutzer</span><input name="camera.username" autocapitalize="off" placeholder="meist admin"></label>
+      <label class="field"><span>Kamera-Passwort <small data-secret="camera.password"></small></span>
+        <input type="password" name="camera.password" autocomplete="off" data-placeholder-set="unverändert lassen"></label>
+      <label class="field"><span>Stream</span><select name="camera.stream">
+        <option value="sub">Substream – empfohlen, schont Kamera und Pi</option><option value="main">Hauptstream – volle Auflösung</option></select></label>
+    </div>
+    <details class="more">
+      <summary>Weitere Kamera-Optionen (Ports, Kanal, Codec, eigene URL)</summary>
+      <div class="form-grid" style="margin-top:.6rem">
+        <label class="field"><span>RTSP-Port</span><input type="number" min="1" max="65535" name="camera.rtsp_port"></label>
+        <label class="field"><span>HTTP-Port (für Snapshot)</span><input type="number" min="1" max="65535" name="camera.http_port"></label>
+        <label class="field"><span>Kanal (0 = erste Kamera, bei NVR/Hub ggf. höher)</span><input type="number" min="0" max="31" name="camera.channel"></label>
+        <label class="field"><span>Codec</span><select name="camera.codec"><option value="h264">H.264 (Standard)</option><option value="h265">H.265 (Hauptstream neuerer 4K-Modelle)</option></select></label>
+      </div>
+      <label class="check"><input type="checkbox" name="camera.http_fallback"> HTTP-Snapshot als Ersatz verwenden, falls RTSP nicht klappt</label>
+      <label class="check"><input type="checkbox" id="custom"> Eigene RTSP-URL angeben (Experten, z. B. andere Kameramarke)</label>
+      <label class="field" id="customWrap" hidden><span>Eigene RTSP-URL – Platzhalter <code>{user}</code>/<code>{password}</code> werden sicher eingesetzt</span>
+        <input name="camera.rtsp_url" placeholder="rtsp://{user}:{password}@KAMERA-IP:554/pfad" autocapitalize="off"></label>
+    </details>
+    <dl class="kv small" id="urls"></dl>
+    <div class="row" style="margin-top:.8rem">
+      <button type="button" class="primary" id="testCam">📷 Kamera testen</button>
+      <span class="small muted">speichert die Eingaben und holt ein Livebild</span>
+    </div>
+    <div id="camMsg" class="hint" hidden></div>
+    <img id="camImg" class="snap" style="margin-top:.6rem; max-width:560px" hidden alt="Livebild der Kamera">
+  </section>
+
+  <!-- 3: ROI -->
+  <section class="card wstep" data-step="2" hidden>
+    <h2>Bildausschnitt festlegen</h2>
+    <p class="hint">Ziehe mit Finger oder Maus einen Rahmen um den Bereich, in dem das Füllgut liegt (z. B. die
+      Bunkerwand vom Boden bis zur Oberkante). Den grünen Rahmen kannst du verschieben und an der Ecke rechts unten
+      in der Größe ändern. Feinheiten später unter <i>Kalibrierung</i>.</p>
+    <div class="roi-stage" id="stage">
+      <img id="roiImg" alt="Kamerabild wird geladen…">
+      <div class="roi-box" id="roi"><div class="h"></div></div>
+    </div>
+    <div class="row" style="margin-top:.6rem">
+      <button type="button" id="reshoot">↻ Neues Bild</button>
+      <button type="button" id="roiFull">Ganzes Bild</button>
+      <span id="roiResult" class="small"></span>
+    </div>
+  </section>
+
+  <!-- 4: Prüfung -->
+  <section class="card wstep" data-step="3" hidden>
+    <h2>Wie oft soll geprüft werden?</h2>
+    <div class="form-grid">
+      <label class="field"><span>Prüfintervall</span><select name="source.interval_s">
+        <option value="30">alle 30 Sekunden</option><option value="60">jede Minute</option><option value="300">alle 5 Minuten</option>
+        <option value="900">alle 15 Minuten</option><option value="1800">alle 30 Minuten</option><option value="3600">jede Stunde</option></select></label>
+      <label class="field"><span>Glättung: Anzahl Aufnahmen</span><input type="number" min="1" max="50" name="smoothing.window"></label>
+      <label class="field"><span>… davon nötig für einen Statuswechsel</span><input type="number" min="1" max="50" name="smoothing.min_votes"></label>
+    </div>
+    <p class="hint">Die Glättung verhindert Fehlalarme: Ein neuer Status (voll / fast leer / leer) gilt erst, wenn er
+      in z. B. 2 von 3 Aufnahmen erkannt wurde.</p>
+    <label class="check"><input type="checkbox" name="storage.save_images"> Kamerabilder speichern (für Galerie, Nachtraining und Kalibrierung)</label>
+    <label class="field"><span>Adresse dieses Geräts im Heimnetz (optional, für Bild-Links in Benachrichtigungen)</span>
+      <input name="general.public_base_url" placeholder="http://raspberrypi.local:8080" inputmode="url" autocapitalize="off"></label>
+  </section>
+
+  <!-- 5: Benachrichtigung -->
+  <section class="card wstep" data-step="4" hidden>
+    <h2>Benachrichtigungen (optional)</h2>
+    <p class="hint">Beides kannst du überspringen und später unter <i>Einstellungen</i> einrichten.</p>
+    <h3>🏠 Home Assistant</h3>
+    <label class="check"><input type="checkbox" name="homeassistant.enabled" data-toggle="haBox"> Status an Home Assistant senden</label>
+    <div id="haBox">
+      <div class="form-grid">
+        <label class="field"><span>Home-Assistant-Adresse</span><input name="homeassistant.url" placeholder="http://homeassistant.local:8123" inputmode="url" autocapitalize="off"></label>
+        <label class="field"><span>Langlebiger Zugangstoken <small data-secret="homeassistant.token"></small></span>
+          <input type="password" name="homeassistant.token" autocomplete="off" data-placeholder-set="unverändert lassen"></label>
+        <label class="field"><span>Entität</span><input name="homeassistant.entity_id" placeholder="sensor.fuellstand" autocapitalize="off"></label>
+      </div>
+      <p class="small muted">Token in HA: <i>Profil → Sicherheit → Langlebige Zugangstoken → Token erstellen</i>.</p>
+      <button type="button" id="testHa">🏠 Verbindung testen</button>
+    </div>
+    <h3 style="margin-top:1.2rem">💬 WhatsApp (über WAHA)</h3>
+    <label class="check"><input type="checkbox" name="whatsapp.enabled" data-toggle="waBox"> WhatsApp-Nachrichten senden</label>
+    <div id="waBox">
+      <p class="hint warn">WAHA nutzt WhatsApp Web inoffiziell – am besten mit einer Zweitnummer. CallMeBot und Twilio
+        lassen sich unter <i>Einstellungen → WhatsApp</i> wählen.</p>
+      <div class="form-grid">
+        <label class="field"><span>WAHA-Adresse</span><input name="whatsapp.waha.base_url" placeholder="http://WAHA-HOST:3000" inputmode="url" autocapitalize="off"></label>
+        <label class="field"><span>Session</span><input name="whatsapp.waha.session" autocapitalize="off"></label>
+        <label class="field"><span>API-Key <small data-secret="whatsapp.waha.api_key"></small></span>
+          <input type="password" name="whatsapp.waha.api_key" autocomplete="off" data-placeholder-set="unverändert lassen"></label>
+      </div>
+      <label class="field"><span>Empfänger-Chat-IDs (eine pro Zeile, z. B. 490000000000@c.us)</span><textarea name="whatsapp.waha.chat_ids" data-list></textarea></label>
+      <div class="row" style="margin-bottom:.6rem"><span class="small muted">Nachricht bei:</span>
+        {% for l in LABELS %}<label class="check" style="margin:0"><input type="checkbox" name="whatsapp.notify_on" value="{{ l }}" data-multi> {{ l }}</label>{% endfor %}</div>
+      <button type="button" id="testWa">💬 Testnachricht senden</button>
+    </div>
+  </section>
+
+  <!-- 6: Fertig -->
+  <section class="card wstep" data-step="5" hidden>
+    <h2>Zusammenfassung</h2>
+    <dl class="kv" id="summary"></dl>
+    <p class="hint">Mit <b>Einrichtung abschließen</b> wird die Anmeldung aktiviert und die Kamera regelmäßig
+      abgefragt – ohne Neustart. Danach fragt der Browser nach Benutzername und Passwort. Alles lässt sich später unter
+      <i>Einstellungen</i> ändern oder hier erneut durchlaufen.</p>
+    <div id="doneMsg" class="hint" hidden></div>
+  </section>
+
+  <div class="wnav">
+    <button type="button" id="back">← Zurück</button>
+    <button type="button" id="skip" hidden>Überspringen</button>
+    <button type="button" class="primary" id="next">Weiter →</button>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+const STEPS = document.querySelectorAll(".wstep");
+const getP = (o, path) => path.split(".").reduce((a, p) => (a == null ? undefined : a[p]), o);
+const setP = (o, path, v) => { const ps = path.split("."); const last = ps.pop(); ps.reduce((a, p) => (a[p] = a[p] || {}), o)[last] = v; };
+const $ = id => document.getElementById(id);
+let cur = 0, state = null, roi = null, camImage = null;
+
+function fill(cfg) {
+  document.querySelectorAll(".wizard [name]").forEach(el => {
+    const v = getP(cfg, el.name);
+    if (el.dataset.multi !== undefined) el.checked = (v || []).includes(el.value);
+    else if (el.type === "checkbox") el.checked = !!v;
+    else if (el.type === "password") { el.value = ""; el.placeholder = getP(cfg, el.name + "_set") ? el.dataset.placeholderSet : ""; }
+    else if (el.dataset.list !== undefined) el.value = (v || []).join("\n");
+    else if (el.tagName === "SELECT" && v != null && ![...el.options].some(o => o.value === String(v))) {
+      el.add(new Option(String(v), String(v))); el.value = String(v);
+    } else el.value = v ?? "";
+  });
+  document.querySelectorAll("[data-secret]").forEach(el => {
+    el.textContent = getP(cfg, el.dataset.secret + "_set") ? "(gesetzt)" : "";
+  });
+  $("custom").checked = cfg.camera.url_mode === "custom";
+  $("customWrap").hidden = !$("custom").checked;
+  roi = { ...cfg.rules.roi };
+  document.querySelectorAll("[data-toggle]").forEach(toggleBox);
+  const env = cfg._fixed_env || [];
+  $("envInfo").hidden = !env.length;
+  $("envInfo").innerHTML = "Hinweis: Diese Werte sind außerhalb der Weboberfläche festgelegt (Umgebungsvariablen von systemd/Docker) und haben Vorrang: " + env.map(k => `<code>${FA.esc(k)}</code>`).join(", ");
+}
+function collect(step) {
+  const out = {};
+  STEPS[step].querySelectorAll("[name]").forEach(el => {
+    if (el.closest("[hidden]") && el.closest("[hidden]") !== STEPS[step]) return;
+    if (el.dataset.multi !== undefined) { const c = getP(out, el.name) || []; if (el.checked) c.push(el.value); setP(out, el.name, c); return; }
+    let v;
+    if (el.type === "checkbox") v = el.checked;
+    else if (el.type === "number" || (el.tagName === "SELECT" && /^\d+$/.test(el.value))) { if (el.value === "") return; v = parseFloat(el.value); }
+    else if (el.dataset.list !== undefined) v = el.value.split("\n").map(s => s.trim()).filter(Boolean);
+    else v = el.value.trim();
+    setP(out, el.name, v);
+  });
+  return out;
+}
+function toggleBox(cb) { $(cb.dataset.toggle).hidden = !cb.checked; }
+document.querySelectorAll("[data-toggle]").forEach(cb => cb.onchange = () => toggleBox(cb));
+
+// ---- Kamera: URL-Vorschau ------------------------------------------------
+function camFields() {
+  const c = collect(1).camera || {};
+  c.url_mode = $("custom").checked ? "custom" : "auto";
+  if (c.url_mode === "auto") delete c.rtsp_url;
+  return c;
+}
+function showUrls() {
+  const c = camFields();
+  const host = (c.host || "").includes(":") && !(c.host || "").startsWith("[") ? `[${c.host}]` : (c.host || "");
+  let rtsp = "", snap = "";
+  if (c.url_mode === "custom") rtsp = (c.rtsp_url || "").replace("{user}", c.username || "").replace("{password}", "***").replace(/\/\/([^:/@]+):[^@]*@/, "//$1:***@");
+  else if (host) {
+    const ch = String((c.channel || 0) + 1).padStart(2, "0");
+    rtsp = `rtsp://${c.username ? encodeURIComponent(c.username) + ":***@" : ""}${host}:${c.rtsp_port || 554}/${c.codec || "h264"}Preview_${ch}_${c.stream || "sub"}`;
+    snap = `http://${host}${(c.http_port || 80) != 80 ? ":" + c.http_port : ""}/cgi-bin/api.cgi?cmd=Snap&channel=${c.channel || 0}&user=${encodeURIComponent(c.username || "")}&password=***`;
+  }
+  $("urls").innerHTML = rtsp ? `<dt>RTSP-Adresse</dt><dd><code>${FA.esc(rtsp)}</code></dd>` + (snap ? `<dt>Snapshot</dt><dd><code>${FA.esc(snap)}</code></dd>` : "") : "";
+}
+STEPS[1].addEventListener("input", e => { if (e.target.name) camImage = null; showUrls(); });
+$("custom").onchange = () => { $("customWrap").hidden = !$("custom").checked; showUrls(); };
+
+function camMsg(text, ok) {
+  const m = $("camMsg"); m.hidden = !text; m.className = "hint" + (ok ? "" : " warn"); m.innerHTML = text;
+}
+async function testCamera(btn) {
+  camMsg("", true);
+  try {
+    const d = await FA.api("/api/setup/camera/test", { json: { camera: camFields() } });
+    camImage = d.image;
+    $("camImg").src = d.image; $("camImg").hidden = false;
+    camMsg(`✅ Verbindung klappt (${d.via === "http" ? "HTTP-Snapshot" : "RTSP"}, ${d.width}×${d.height} Pixel).` +
+      (d.warning ? `<br>⚠️ ${FA.esc(d.warning)}` : ""), true);
+    return true;
+  } catch (e) {
+    $("camImg").hidden = true;
+    camMsg("❌ " + FA.esc(e.message), false);
+    return false;
+  }
+}
+$("testCam").onclick = e => FA.withBusy(e.target, () => testCamera());
+$("discover").onclick = e => FA.withBusy(e.target, async () => {
+  const d = await FA.api("/api/setup/discover", { method: "POST" });
+  const box = $("found");
+  if (!d.cameras.length) { box.innerHTML = '<p class="small muted">Keine Kamera gefunden – bitte die IP-Adresse von Hand eintragen (ONVIF muss in der Kamera aktiv sein).</p>'; return; }
+  box.innerHTML = d.cameras.map(c => `<button type="button" class="cam-pick" data-ip="${FA.esc(c.ip)}">📷 <b>${FA.esc(c.ip)}</b> ${FA.esc(c.name || c.hardware || "")}${c.reolink ? " · Reolink" : ""}</button>`).join("");
+  box.querySelectorAll(".cam-pick").forEach(b => b.onclick = () => {
+    document.querySelector('[name="camera.host"]').value = b.dataset.ip; showUrls(); FA.toast("IP übernommen: " + b.dataset.ip, "ok");
+  });
+});
+
+// ---- ROI -----------------------------------------------------------------
+const stage = $("stage"), box = $("roi");
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+function placeRoi() {
+  Object.assign(box.style, { left: roi.x * 100 + "%", top: roi.y * 100 + "%", width: roi.w * 100 + "%", height: roi.h * 100 + "%" });
+}
+let drag = null;
+stage.addEventListener("pointerdown", e => {
+  e.preventDefault();
+  const rect = stage.getBoundingClientRect();
+  const px = clamp((e.clientX - rect.left) / rect.width, 0, 1), py = clamp((e.clientY - rect.top) / rect.height, 0, 1);
+  if (e.target === box) drag = { mode: "move", sx: e.clientX, sy: e.clientY, r: { ...roi } };
+  else if (e.target.classList.contains("h")) drag = { mode: "resize", sx: e.clientX, sy: e.clientY, r: { ...roi } };
+  else { drag = { mode: "draw", ox: px, oy: py }; roi = { x: px, y: py, w: 0.03, h: 0.03 }; placeRoi(); }
+  stage.setPointerCapture(e.pointerId);
+});
+stage.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const rect = stage.getBoundingClientRect();
+  let r;
+  if (drag.mode === "draw") {
+    const px = clamp((e.clientX - rect.left) / rect.width, 0, 1), py = clamp((e.clientY - rect.top) / rect.height, 0, 1);
+    r = { x: Math.min(px, drag.ox), y: Math.min(py, drag.oy), w: Math.max(Math.abs(px - drag.ox), 0.03), h: Math.max(Math.abs(py - drag.oy), 0.03) };
+    r.w = Math.min(r.w, 1 - r.x); r.h = Math.min(r.h, 1 - r.y);
+  } else {
+    const dx = (e.clientX - drag.sx) / rect.width, dy = (e.clientY - drag.sy) / rect.height;
+    r = { ...drag.r };
+    if (drag.mode === "move") { r.x = clamp(r.x + dx, 0, 1 - r.w); r.y = clamp(r.y + dy, 0, 1 - r.h); }
+    else { r.w = clamp(r.w + dx, 0.03, 1 - r.x); r.h = clamp(r.h + dy, 0.03, 1 - r.y); }
+  }
+  for (const k in r) r[k] = Math.round(r[k] * 1000) / 1000;
+  roi = r; placeRoi();
+});
+const endDrag = () => { if (drag) { drag = null; roiPreview(); } };
+stage.addEventListener("pointerup", endDrag);
+stage.addEventListener("pointercancel", endDrag);
+async function roiPreview() {
+  try {
+    const d = await FA.api("/api/preview", { json: { rules: { roi } } });
+    $("roiResult").innerHTML = `Vorläufige Erkennung (Schwellen noch nicht kalibriert): ${FA.badge(d.result.label)} ${FA.pct(d.result.confidence)}`;
+  } catch (e) { $("roiResult").textContent = ""; }
+}
+async function enterRoi() {
+  placeRoi();
+  if (!camImage) {
+    $("roiImg").alt = "Kamerabild wird geholt…";
+    try { const d = await FA.api("/api/setup/camera/test", { method: "POST", json: {} }); camImage = d.image; }
+    catch (e) { $("roiImg").alt = "Kein Kamerabild – bitte im Schritt „Kamera“ den Test ausführen. (" + e.message + ")"; return; }
+  }
+  $("roiImg").src = camImage; roiPreview();
+}
+$("reshoot").onclick = e => FA.withBusy(e.target, async () => { camImage = null; await enterRoi(); });
+$("roiFull").onclick = () => { roi = { x: 0, y: 0, w: 1, h: 1 }; placeRoi(); roiPreview(); };
+
+// ---- Benachrichtigung ----------------------------------------------------
+async function saveStep(step) {
+  const data = collect(step);
+  if (step === 2) data.rules = { roi };
+  if (step === 1) data.camera = camFields();
+  if (!Object.keys(data).length) return;
+  const d = await FA.api("/api/setup/save", { json: data });
+  if (d.fixed_env && d.fixed_env.length) FA.toast("Hinweis: durch Umgebungsvariablen festgelegt: " + d.fixed_env.join(", "), "err");
+}
+$("testHa").onclick = e => FA.withBusy(e.target, async () => {
+  await saveStep(4);
+  const d = await FA.api("/api/test/homeassistant", { method: "POST" });
+  FA.toast("Home Assistant: " + d.info, "ok");
+});
+$("testWa").onclick = e => FA.withBusy(e.target, async () => {
+  await saveStep(4);
+  const d = await FA.api("/api/test/whatsapp", { method: "POST" });
+  FA.toast("WhatsApp: " + d.info, "ok");
+});
+
+// ---- Navigation ----------------------------------------------------------
+function validate(step) {
+  if (step === 0) {
+    const u = document.querySelector('[name="auth.username"]').value.trim();
+    const p = document.querySelector('[name="auth.password"]').value;
+    if (!u) throw new Error("Bitte einen Benutzernamen eingeben.");
+    if (!p && !getP(state.config, "auth.password_set")) throw new Error("Bitte ein Passwort festlegen.");
+    if (p && p.length < 6) throw new Error("Das Passwort muss mindestens 6 Zeichen lang sein.");
+    if (p !== $("pw2").value) throw new Error("Die beiden Passwörter stimmen nicht überein.");
+  }
+  if (step === 1) {
+    const c = camFields();
+    if (c.url_mode === "auto" && !c.host) throw new Error("Bitte die IP-Adresse oder den Hostnamen der Kamera eintragen.");
+    if (c.url_mode === "custom" && !c.rtsp_url) throw new Error("Bitte die eigene RTSP-URL eintragen.");
+  }
+}
+async function summary() {
+  state = await FA.api("/api/setup/state");
+  const c = state.config, row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+  const yes = b => b ? "✔ aktiv" : "– aus";
+  $("summary").innerHTML =
+    row("Benutzer", FA.esc(c.auth.username) + (c.auth.password_set ? " · Passwort gesetzt" : " · <b>kein Passwort!</b>")) +
+    row("Kamera", `<code>${FA.esc(state.urls.rtsp || "–")}</code>` + (c.camera.http_fallback ? "<br>HTTP-Snapshot als Ersatz" : "")) +
+    row("Bildausschnitt", `x ${c.rules.roi.x}, y ${c.rules.roi.y}, Breite ${c.rules.roi.w}, Höhe ${c.rules.roi.h}`) +
+    row("Prüfintervall", `${c.source.interval_s} s · Glättung ${c.smoothing.min_votes} von ${c.smoothing.window}`) +
+    row("Home Assistant", yes(c.homeassistant.enabled) + (c.homeassistant.enabled ? " · " + FA.esc(c.homeassistant.entity_id) : "")) +
+    row("WhatsApp", yes(c.whatsapp.enabled) + (c.whatsapp.enabled ? " · bei " + FA.esc((c.whatsapp.notify_on || []).join(", ")) : ""));
+}
+function show(step) {
+  cur = step;
+  STEPS.forEach((s, i) => s.hidden = i !== step);
+  document.querySelectorAll("#steps li").forEach((li, i) => { li.classList.toggle("active", i === step); li.classList.toggle("done", i < step); });
+  $("back").disabled = step === 0;
+  $("skip").hidden = step !== 4;
+  $("next").textContent = nextLabel();
+  if (step === 1) showUrls();
+  if (step === 2) enterRoi();
+  if (step === 5) summary().catch(e => FA.toast(e.message, "err"));
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+$("back").onclick = () => show(Math.max(0, cur - 1));
+$("skip").onclick = () => show(cur + 1);
+const nextLabel = () => cur === STEPS.length - 1 ? "✅ Einrichtung abschließen" : "Weiter →";
+$("next").onclick = async e => {
+  // withBusy stellt die alte Beschriftung wieder her – danach passend zum neuen Schritt setzen
+  await FA.withBusy(e.currentTarget, async () => {
+    if (cur === STEPS.length - 1) return complete();
+    validate(cur);
+    await saveStep(cur);
+    if (cur === 1 && !camImage && !(await testCamera()) && !confirm("Der Kameratest ist fehlgeschlagen. Trotzdem weiter?")) return;
+    if (cur === 0) state = await FA.api("/api/setup/state");
+    show(cur + 1);
+  });
+  $("next").textContent = nextLabel();
+};
+async function complete() {
+  const d = await FA.api("/api/setup/complete", { method: "POST" });
+  const m = $("doneMsg"); m.hidden = false;
+  m.innerHTML = "🎉 Einrichtung abgeschlossen! Gleich geht es zum Dashboard – melde dich dort mit deinem neuen Benutzernamen und Passwort an.";
+  document.querySelector(".wnav").hidden = true;
+  setTimeout(() => (location.href = d.redirect || "/"), 2500);
+}
+FA.api("/api/setup/state").then(s => { state = s; fill(s.config); show(0); }).catch(e => FA.toast(e.message, "err"));
+</script>
+{% endblock %}

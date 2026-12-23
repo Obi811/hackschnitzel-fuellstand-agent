@@ -62,12 +62,14 @@ def fake_session():
 def app_factory(tmp_path):
     from fuellstand.app import create_app
 
-    def _make(extra_yaml: str = "", environ=None, session=None):
+    def _make(extra_yaml: str = "", environ=None, session=None, setup_done: bool = True):
+        """setup_done=True: Einrichtung gilt als abgeschlossen (sonst leitet die Oberfläche auf /einrichtung um)."""
         cfg = tmp_path / "config.yaml"
         cfg.write_text(
-            f"general:\n  data_dir: {tmp_path / 'data'}\n"
+            ("setup:\n  completed: true\n" if setup_done else "")
+            + f"general:\n  data_dir: {tmp_path / 'data'}\n"
             f"logging:\n  file: {tmp_path / 'log.txt'}\n"
             f"source:\n  type: dummy\n  dummy_dir: {DEMO}\n" + extra_yaml, encoding="utf-8")
         return create_app(str(cfg), start_monitor=False, environ=environ or {}, async_notify=False,
-                          http_session=session)
+                          http_session=session, env_path=tmp_path / ".env")
     return _make

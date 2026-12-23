@@ -46,7 +46,80 @@ def build_rtsp_url(cam: dict) -> str:
 
 
 def redact(url: str) -> str:
-    return re.sub(r"//([^:/@]+):([^@]*)@", r"//\1:***@", url)
+    url = re.sub(r"//([^:/@]+):([^@]*)@", r"//\1:***@", url)
+    return re.sub(r"([?&]password=)[^&]*", r"\1***", url)
+
+
+# ---- Reolink-Adressen aus Einzelfeldern -------------------------------------
+HOST_RE = re.compile(r"^(?:[A-Za-z0-9](?:[A-Za-z0-9\-.]*[A-Za-z0-9])?|\[?[0-9A-Fa-f:.]+\]?)$")
+REOLINK_PATH_RE = re.compile(
+    r"^rtsps?://(?:[^@/]*@)?(?P<host>\[[^\]]+\]|[^:/@]+)(?::(?P<port>\d+))?/(?P<codec>h264|h265)Preview_(?P<ch>\d{2})_(?P<stream>main|sub)/?$",
+    re.IGNORECASE)
+
+
+def _url_host(host: str) -> str:
+    host = host.strip()
+    return f"[{host}]" if ":" in host and not host.startswith("[") else host
+
+
+def reolink_stream_path(cam: dict) -> str:
+    ch = int(cam.get("channel") or 0) + 1
+    codec = "h265" if str(cam.get("codec")).lower() == "h265" else "h264"
+    stream = "main" if cam.get("stream") == "main" else "sub"
+    return f"/{codec}Preview_{ch:02d}_{stream}"
+
+
+def build_reolink_rtsp_template(cam: dict) -> str:
+    """RTSP-URL mit Platzhaltern {user}/{password} – die Zugangsdaten werden erst beim Abruf
+    (URL-kodiert) eingesetzt und landen so nie im Klartext in config.yaml."""
+    creds = "{user}:{password}@" if cam.get("username") else ""
+    port = int(cam.get("rtsp_port") or 554)
+    return f"rtsp://{creds}{_url_host(cam.get('host') or '')}:{port}{reolink_stream_path(cam)}"
+
+
+def snapshot_host(cam: dict) -> str:
+    port = int(cam.get("http_port") or 80)
+    default = 443 if cam.get("http_https") else 80
+    h = _url_host(cam.get("host") or "")
+    return h if port == default else f"{h}:{port}"
+
+
+def build_snapshot_url(cam: dict, reveal: bool = False) -> str:
+    """Reolink-HTTP-Snapshot-URL. Ohne reveal=True ist das Passwort immer maskiert (für Anzeige/Logs)."""
+    scheme = "https" if cam.get("http_https") else "http"
+    host = (cam.get("http_host") or "").strip() or snapshot_host(cam)
+    pw = quote(str(cam.get("password") or ""), safe="") if reveal else "***"
+    user = quote(str(cam.get("username") or ""), safe="")
+    ch = int(cam.get("http_channel", cam.get("channel", 0)) or 0)
+    return f"{scheme}://{host}/cgi-bin/api.cgi?cmd=Snap&channel={ch}&rs=fuellstand&user={user}&password={pw}"
+
+
+def derive_camera(cam: dict) -> dict:
+    """Bei url_mode=auto: rtsp_url, http_host und http_channel aus host/Port/Kanal/Stream bilden."""
+    out = {}
+    if cam.get("url_mode", "auto") == "auto" and (cam.get("host") or "").strip():
+        out["rtsp_url"] = build_reolink_rtsp_template(cam)
+        out["http_host"] = snapshot_host(cam)
+        out["http_channel"] = int(cam.get("channel") or 0)
+    return out
+
+
+def parse_reolink_url(url: str) -> dict | None:
+    """Vorhandene Reolink-RTSP-URL in Einzelfelder zerlegen (zum Vorausfüllen bei Altinstallationen)."""
+    m = REOLINK_PATH_RE.match((url or "").strip())
+    if not m:
+        return None
+    return {"host": m["host"].strip("[]"), "rtsp_port": int(m["port"] or 554), "channel": int(m["ch"]) - 1,
+            "stream": m["stream"].lower(), "codec": m["codec"].lower()}
+
+
+def is_reolink_login_error(body: bytes) -> bool:
+    """Reolink antwortet bei falscher Anmeldung mit HTTP 200 und einer JSON-Fehlermeldung."""
+    text = (body or b"")[:2000].decode("utf-8", errors="replace").lower()
+    if not text.lstrip().startswith(("[", "{")):
+        return False
+    return any(w in text for w in ("login", "invalid user", "password", "rspcode\": -6", "rspcode\": -7",
+                                   "rspcode\":-6", "rspcode\":-7", "rspcode\": -27", "rspcode\":-27"))
 
 
 class RtspSource:
@@ -109,6 +182,8 @@ class RtspSource:
                              timeout=float(cam.get("timeout_s", 10)), verify=False)
         except requests.RequestException as exc:
             raise CaptureError(f"HTTP-Snapshot fehlgeschlagen: {type(exc).__name__}") from exc
+        if r.status_code in (401, 403) or (r.status_code == 200 and is_reolink_login_error(r.content)):
+            raise CaptureError("HTTP-Snapshot: Anmeldung fehlgeschlagen (Benutzer/Passwort prüfen)")
         if r.status_code != 200 or not r.headers.get("Content-Type", "").startswith("image"):
             raise CaptureError(f"HTTP-Snapshot fehlgeschlagen (Status {r.status_code})")
         return decode_image(r.content)

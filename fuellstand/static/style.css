@@ -7,6 +7,7 @@
   :root { --bg: #11151c; --card: #1a2029; --text: #e6e9ef; --muted: #9aa3b2; --border: #2b3340; }
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 body { margin: 0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
 a { color: var(--accent); }
 .topbar { display: flex; align-items: center; gap: 1rem; padding: .6rem 1rem; background: #1e293b; color: #fff; position: sticky; top: 0; z-index: 10; flex-wrap: wrap; }
@@ -78,3 +79,25 @@ canvas { display: block; }
 .hint { font-size: .85rem; color: var(--muted); background: var(--bg); border-left: 3px solid var(--accent); padding: .5rem .7rem; border-radius: 4px; margin: .5rem 0 .8rem; }
 .warn { border-left-color: var(--fast); }
 code { background: var(--bg); padding: .05rem .3rem; border-radius: 4px; }
+/* Einrichtungsassistent */
+.wizard { max-width: 820px; margin: 0 auto; }
+.wizard h3 { font-size: 1rem; margin: .4rem 0 .5rem; }
+.wizard .kv dd, .wizard .kv code { overflow-wrap: anywhere; word-break: break-all; min-width: 0; }
+.steps { display: flex; gap: .3rem; list-style: none; padding: 0; margin: 0 0 1rem; counter-reset: st; }
+.steps li { flex: 1; text-align: center; font-size: .8rem; color: var(--muted); padding-top: .2rem; border-top: 4px solid var(--border); counter-increment: st; }
+.steps li::before { content: counter(st) ". "; }
+.steps li.done { border-color: var(--voll); color: var(--text); }
+.steps li.active { border-color: var(--accent); color: var(--text); font-weight: 700; }
+.wizard input:not([type=checkbox]), .wizard select { min-height: 2.6rem; width: 100%; }
+.wizard label.check input { width: 1.25rem; height: 1.25rem; }
+.wnav { display: flex; gap: .5rem; margin: 1rem 0 2rem; position: sticky; bottom: 0; padding: .6rem 0; background: var(--bg); }
+.wnav button { min-height: 2.8rem; padding: .5rem 1.2rem; }
+.wnav #next { margin-left: auto; }
+.wizard .roi-stage { width: 100%; }
+.wizard .roi-stage img { width: 100%; min-height: 120px; background: #000; }
+.wizard .roi-box .h { width: 24px; height: 24px; right: -12px; bottom: -12px; }
+.found { display: flex; flex-direction: column; gap: .4rem; margin-bottom: .6rem; }
+.found .cam-pick { text-align: left; min-height: 2.6rem; }
+details.more { margin: .3rem 0 .6rem; }
+details.more summary { cursor: pointer; color: var(--accent); padding: .3rem 0; }
+@media (max-width: 760px) { .steps li { font-size: 0; } .steps li::before { font-size: .8rem; } .steps li.active { font-size: .8rem; } }

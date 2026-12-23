@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import Flask
 
-from .auth import check_request
+from .auth import check_csrf, check_request
 from .classifier import ClassifierEngine
 from .config import Config
 from .db import Database
@@ -41,13 +41,18 @@ def setup_logging(config: Config) -> None:
 
 
 def create_app(config_path: str | None = None, start_monitor: bool | None = None, environ=None,
-               async_notify: bool = True, http_session=None) -> Flask:
-    try:
-        from dotenv import load_dotenv
-        load_dotenv(BASE_DIR / ".env", override=False)
-    except ImportError:
-        pass
-    config = Config(config_path or os.environ.get("FA_CONFIG", BASE_DIR / "config.yaml"), environ=environ, base_dir=str(BASE_DIR))
+               async_notify: bool = True, http_session=None, env_path: str | None = None) -> Flask:
+    config_path = Path(config_path or os.environ.get("FA_CONFIG", BASE_DIR / "config.yaml"))
+    # .env, in die der Einrichtungsassistent Geheimnisse schreibt: FA_ENV_FILE oder neben der config.yaml
+    env_path = Path(env_path or os.environ.get("FA_ENV_FILE") or config_path.parent / ".env")
+    if environ is None:  # Testumgebungen übergeben ein eigenes dict und sollen os.environ nicht verändern
+        try:
+            from dotenv import load_dotenv
+            for p in dict.fromkeys([env_path, BASE_DIR / ".env"]):
+                load_dotenv(p, override=False, interpolate=False)  # $ in Passwörtern nicht auflösen (wie systemd)
+        except ImportError:
+            pass
+    config = Config(config_path, environ=environ, base_dir=str(BASE_DIR), env_path=env_path)
     setup_logging(config)
     data_dir = config.data_dir
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -64,11 +69,16 @@ def create_app(config_path: str | None = None, start_monitor: bool | None = None
                       FA_MONITOR=monitor, MAX_CONTENT_LENGTH=60 * 1024 * 1024, JSON_AS_ASCII=False)
     app.json.ensure_ascii = False
 
-    app.before_request(check_request)
-
     from .web.api import bp as api_bp
     from .web.pages import bp as pages_bp
+    from .web.setup import bp as setup_bp
+    from .web.setup import setup_redirect
+
+    app.before_request(check_csrf)
+    app.before_request(check_request)
+    app.before_request(setup_redirect)
     app.register_blueprint(api_bp)
+    app.register_blueprint(setup_bp)
     app.register_blueprint(pages_bp)
 
     db.add_event("info", "system", "Füllstand-Agent gestartet")

@@ -28,3 +28,4 @@ def test_public_view_masks_secrets(tmp_path):
     v = c.public_view()
     assert v["homeassistant"]["token"] == "" and v["homeassistant"]["token_set"] is True
     assert "homeassistant.token" in v["_env_keys"]
+    assert "homeassistant.token" in v["_fixed_env"]  # echte Umgebungsvariable → nicht über die Oberfläche änderbar

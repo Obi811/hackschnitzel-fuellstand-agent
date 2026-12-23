@@ -1,6 +1,6 @@
 # Füllstand-Agent – Beispielkonfiguration
 # Kopieren nach config.yaml. Änderungen über die Weboberfläche werden hier gespeichert.
-# Geheimnisse (Passwörter, Tokens) besser in .env eintragen (siehe .env.example).
+# Geheimnisse (Passwörter, Tokens) speichert die Weboberfläche automatisch in der .env (Rechte 600).
 general:
   data_dir: data
   timezone_label: Lokalzeit
@@ -19,6 +19,14 @@ source:
   interval_s: 60
   dummy_dir: demo_images
 camera:
+  # Am einfachsten über den Einrichtungsassistenten (/einrichtung) ausfüllen.
+  url_mode: auto        # auto: RTSP-/Snapshot-URL aus host/Port/Kanal bilden | custom: eigene rtsp_url
+  host: ''              # KAMERA-IP oder Hostname
+  rtsp_port: 554
+  http_port: 80
+  channel: 0            # 0 = erste Kamera
+  stream: sub           # sub (empfohlen) | main
+  codec: h264           # h264 | h265
   rtsp_url: ''
   username: ''
   password: ''
