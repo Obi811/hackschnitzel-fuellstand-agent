@@ -8,6 +8,8 @@
   <button data-tab="t-ha">Home Assistant</button>
   <button data-tab="t-wa">WhatsApp</button>
   <button data-tab="t-sys">Speicher &amp; Sicherheit</button>
+  <button data-tab="t-backup">Sicherung</button>
+  <a class="btn" href="{{ url_for('pages.setup_wizard') }}" style="margin-left:auto">🧙 Assistent starten</a>
 </div>
 <p id="envInfo" class="hint warn" hidden></p>
 <form id="form" autocomplete="off">
@@ -21,7 +23,19 @@
     <label class="field"><span>Dummy-Bildordner</span><input name="source.dummy_dir"></label>
   </div>
   <h2>Reolink-Kamera</h2>
-  <label class="field"><span>RTSP-URL – Platzhalter <code>{user}</code>/<code>{password}</code> erlaubt</span>
+  <p class="hint">Am einfachsten: IP-Adresse/Hostname, Benutzer und Passwort eintragen – die RTSP- und Snapshot-Adresse
+    wird daraus automatisch gebildet. Oder den <a href="{{ url_for('pages.setup_wizard') }}">🧙 Einrichtungsassistenten erneut starten</a>
+    (vorausgefüllt, mit Kamerasuche und Livebild).</p>
+  <div class="form-grid">
+    <label class="field"><span>Adresse bilden</span><select name="camera.url_mode"><option value="auto">Automatisch aus IP/Host (Reolink)</option><option value="custom">Eigene RTSP-URL (Experten)</option></select></label>
+    <label class="field"><span>IP-Adresse / Hostname</span><input name="camera.host" placeholder="KAMERA-IP"></label>
+    <label class="field"><span>RTSP-Port</span><input type="number" min="1" max="65535" name="camera.rtsp_port"></label>
+    <label class="field"><span>HTTP-Port (Snapshot)</span><input type="number" min="1" max="65535" name="camera.http_port"></label>
+    <label class="field"><span>Kanal (0 = erste Kamera)</span><input type="number" min="0" max="31" name="camera.channel"></label>
+    <label class="field"><span>Stream</span><select name="camera.stream"><option value="sub">Substream (empfohlen, schonend)</option><option value="main">Hauptstream (volle Auflösung)</option></select></label>
+    <label class="field"><span>Codec</span><select name="camera.codec"><option value="h264">H.264</option><option value="h265">H.265 (neuere 4K-Modelle, Hauptstream)</option></select></label>
+  </div>
+  <label class="field"><span>RTSP-URL – bei „Automatisch“ wird sie beim Speichern neu gebildet; Platzhalter <code>{user}</code>/<code>{password}</code> erlaubt</span>
     <input name="camera.rtsp_url" placeholder="rtsp://{user}:{password}@KAMERA-IP:554/h264Preview_01_sub"></label>
   <div class="form-grid">
     <label class="field"><span>Benutzer</span><input name="camera.username"></label>
@@ -155,6 +169,18 @@
   <label class="check"><input type="checkbox" name="auth.status_public"> <code>/api/status</code> ohne Anmeldung erlauben</label>
 </section>
 
+<section class="card tab-panel" id="t-backup">
+  <h2>Konfiguration sichern</h2>
+  <p class="hint">Die Sicherung enthält alle Einstellungen (Kamera, ROI, Schwellen, Benachrichtigungen) als YAML –
+    aber <b>keine</b> Passwörter, Tokens oder API-Keys. Diese bleiben nur in der <code>.env</code> auf dem Gerät.</p>
+  <div class="row"><a class="btn primary" href="/api/config/export" download>⬇️ Konfiguration herunterladen</a></div>
+  <h2 style="margin-top:1.4rem">Konfiguration wiederherstellen</h2>
+  <p class="small muted">Eine zuvor gesicherte YAML-Datei einspielen. Enthaltene Geheimnisse werden ignoriert; vorhandene
+    Passwörter bleiben unverändert.</p>
+  <div class="row"><input type="file" id="impFile" accept=".yaml,.yml,text/yaml">
+    <button type="button" id="impBtn">⬆️ Wiederherstellen</button></div>
+</section>
+
 <div class="row end" style="margin-top:1rem"><button class="primary" id="save">💾 Einstellungen speichern</button></div>
 </form>
 {% endblock %}
@@ -181,10 +207,10 @@ function fill(cfg) {
   document.querySelectorAll("[data-secret]").forEach(el => {
     el.textContent = getP(cfg, el.dataset.secret + "_set") ? "(gesetzt)" : "(nicht gesetzt)";
   });
-  const env = cfg._env_keys || [];
+  const env = cfg._fixed_env || [];
   const info = document.getElementById("envInfo");
   info.hidden = !env.length;
-  info.innerHTML = "Folgende Werte kommen aus Umgebungsvariablen/.env und haben Vorrang vor der Weboberfläche: " + env.map(k => `<code>${FA.esc(k)}</code>`).join(", ");
+  info.innerHTML = "Folgende Werte sind außerhalb der Weboberfläche festgelegt (Umgebungsvariablen von systemd/Docker) und haben Vorrang: " + env.map(k => `<code>${FA.esc(k)}</code>`).join(", ");
 }
 function collect() {
   const out = {};
@@ -211,8 +237,10 @@ async function loadModel() {
       (m.error ? `<span class="badge lv-warning">nicht aktiv</span> ${FA.esc(m.error)}` : ""));
 }
 document.getElementById("save").onclick = e => { e.preventDefault(); FA.withBusy(e.target, async () => {
-  await FA.api("/api/settings", { json: collect() });
-  FA.toast("Einstellungen gespeichert", "ok"); load();
+  const d = await FA.api("/api/settings", { json: collect() });
+  if (d.fixed_env && d.fixed_env.length) FA.toast("Gespeichert – aber durch Umgebungsvariablen festgelegt (gilt nach Neustart wieder): " + d.fixed_env.join(", "), "err");
+  else FA.toast("Einstellungen gespeichert", "ok");
+  load();
 }); };
 const tester = (id, url, okMsg) => document.getElementById(id).onclick = e => FA.withBusy(e.target, async () => {
   const d = await FA.api(url, { method: "POST" });
@@ -226,6 +254,15 @@ document.getElementById("testCam").onclick = e => FA.withBusy(e.target, async ()
   const d = await FA.api("/api/test/camera", { method: "POST" });
   const img = document.getElementById("camImg"); img.src = d.image; img.hidden = false;
   FA.toast(`Kamera OK (${d.width}×${d.height})`, "ok");
+});
+document.getElementById("impBtn").onclick = e => FA.withBusy(e.target, async () => {
+  const f = document.getElementById("impFile").files[0];
+  if (!f) throw new Error("Bitte eine YAML-Datei wählen");
+  if (!confirm("Einstellungen aus der Datei übernehmen? Aktuelle Werte werden überschrieben.")) return;
+  const fd = new FormData(); fd.append("file", f);
+  const d = await FA.api("/api/config/import", { method: "POST", body: fd });
+  FA.toast("Konfiguration wiederhergestellt" + (d.ignored_secrets && d.ignored_secrets.length ? " (Geheimnisse ignoriert: " + d.ignored_secrets.join(", ") + ")" : ""), "ok");
+  load();
 });
 document.getElementById("mUpload").onclick = e => FA.withBusy(e.target, async () => {
   const f = document.getElementById("mFile").files[0], meta = document.getElementById("mMeta").files[0];

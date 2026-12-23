@@ -9,12 +9,14 @@ from datetime import datetime
 from pathlib import Path
 
 import cv2
+import yaml
 from flask import Blueprint, abort, current_app, jsonify, request, send_file
 
 from ..classifier import rules
-from ..config import DEFAULTS, LABELS
+from ..config import DEFAULTS, LABELS, SECRET_KEYS, _get_path, _remove_path
 from ..db import EVENT_CATEGORIES, EVENT_LEVELS
-from ..sources import CaptureError, RtspSource, decode_image
+from ..envfile import EnvFileError
+from ..sources import HOST_RE, CaptureError, RtspSource, decode_image, derive_camera
 
 bp = Blueprint("api", __name__, url_prefix="/api")
 
@@ -262,10 +264,45 @@ def validate_settings(d: dict) -> list[str]:
     sm = d.get("smoothing", {})
     if "window" in sm and not 1 <= int(sm["window"]) <= 50:
         errors.append("Glättungsfenster muss zwischen 1 und 50 liegen")
+    roi = r.get("roi")
+    if roi is not None:
+        try:
+            x, y, w, h = (float(roi[k]) for k in ("x", "y", "w", "h"))
+            if not (0 <= x < 1 and 0 <= y < 1 and 0.02 <= w <= 1 and 0.02 <= h <= 1
+                    and x + w <= 1.001 and y + h <= 1.001):
+                errors.append("Bildausschnitt (ROI) liegt außerhalb des Bildes")
+        except (KeyError, TypeError, ValueError):
+            errors.append("Bildausschnitt (ROI) unvollständig")
+    errors += validate_camera(d.get("camera", {}))
     auth = d.get("auth", {})
     cfg = _c("FA_CONFIG")
     if auth.get("enabled") and not (auth.get("password") or cfg.get("auth", "password")):
         errors.append("Für die Anmeldung muss ein Passwort gesetzt werden")
+    return errors
+
+
+def validate_camera(cam: dict) -> list[str]:
+    errors = []
+    host = cam.get("host")
+    if host not in (None, "") and not HOST_RE.match(str(host).strip()):
+        errors.append("Ungültige IP-Adresse bzw. ungültiger Hostname der Kamera (ohne http:// und ohne Pfad)")
+    for key, name in (("rtsp_port", "RTSP-Port"), ("http_port", "HTTP-Port")):
+        if key in cam and not 1 <= int(cam[key]) <= 65535:
+            errors.append(f"{name} muss zwischen 1 und 65535 liegen")
+    if "channel" in cam and not 0 <= int(cam["channel"]) <= 31:
+        errors.append("Kanal muss zwischen 0 und 31 liegen")
+    if cam.get("stream") not in (None, "main", "sub"):
+        errors.append("Ungültiger Stream (main oder sub)")
+    if cam.get("codec") not in (None, "h264", "h265"):
+        errors.append("Ungültiger Codec (h264 oder h265)")
+    if cam.get("url_mode") not in (None, "auto", "custom"):
+        errors.append("Ungültiger URL-Modus")
+    url = cam.get("rtsp_url")
+    if url and (not str(url).lower().startswith(("rtsp://", "rtsps://")) or any(c.isspace() for c in str(url))):
+        errors.append("Eigene URL muss mit rtsp:// beginnen und darf keine Leerzeichen enthalten")
+    for key in ("username", "http_host"):
+        if any(c in str(cam.get(key) or "") for c in "\r\n\x00"):
+            errors.append(f"Ungültige Zeichen in camera.{key}")
     return errors
 
 
@@ -287,11 +324,62 @@ def save_settings():
     if errors:
         return jsonify({"ok": False, "errors": errors}), 400
     cfg = _c("FA_CONFIG")
-    cfg.update(data)
+    if isinstance(data.get("camera"), dict):
+        data["camera"].update(derive_camera({**cfg.section("camera"), **data["camera"]}))
+    try:
+        fixed = cfg.update(data)
+    except EnvFileError as exc:
+        return jsonify({"ok": False, "errors": [str(exc)]}), 400
     _c("FA_DB").add_event("info", "settings", "Einstellungen geändert: " + ", ".join(sorted(data)))
-    if "source" in data:
+    if "source" in data or "camera" in data:
         _c("FA_MONITOR").trigger()
-    return jsonify({"ok": True, "env_overrides": [".".join(k) for k in sorted(cfg.env_keys)]})
+    return jsonify({"ok": True, "env_overrides": [".".join(k) for k in sorted(cfg.env_keys)], "fixed_env": fixed})
+
+
+# ---- Konfiguration sichern / wiederherstellen --------------------------------
+@bp.get("/config/export")
+def config_export():
+    """Konfiguration als YAML – ohne Passwörter/Tokens."""
+    body = ("# Füllstand-Agent – Konfigurationssicherung (ohne Passwörter/Tokens)\n"
+            f"# erstellt {datetime.now():%Y-%m-%d %H:%M}\n"
+            + yaml.safe_dump(_c("FA_CONFIG").export_view(), allow_unicode=True, sort_keys=False))
+    name = f"fuellstand_konfiguration_{datetime.now():%Y%m%d_%H%M}.yaml"
+    return current_app.response_class(body, mimetype="application/x-yaml",
+                                      headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@bp.post("/config/import")
+def config_import():
+    """Sicherung einspielen (Datei im Feld 'file' oder YAML/JSON im Body). Geheimnisse werden ignoriert."""
+    f = request.files.get("file")
+    raw = f.read() if f else request.get_data()
+    if not raw or len(raw) > 512 * 1024:
+        return err("Bitte eine Sicherungsdatei (YAML, max. 512 KB) übermitteln")
+    try:
+        data = yaml.safe_load(raw.decode("utf-8"))
+    except (yaml.YAMLError, UnicodeDecodeError):
+        return err("Datei ist kein gültiges YAML")
+    if not isinstance(data, dict):
+        return err("Sicherung muss ein YAML-Objekt sein")
+    ignored = [".".join(p) for p in SECRET_KEYS if _get_path(data, p) not in (None, "")]
+    for p in SECRET_KEYS:
+        _remove_path(data, p)
+    for p in (("general", "data_dir"), ("logging", "file"), ("setup",)):
+        _remove_path(data, p)
+    data = {k: v for k, v in data.items() if isinstance(v, dict)}
+    try:
+        errors = validate_settings(data)
+    except (TypeError, ValueError) as exc:
+        errors = [f"Ungültiger Wert: {exc}"]
+    if errors:
+        return jsonify({"ok": False, "errors": errors}), 400
+    try:
+        fixed = _c("FA_CONFIG").update(data)
+    except EnvFileError as exc:
+        return jsonify({"ok": False, "errors": [str(exc)]}), 400
+    _c("FA_DB").add_event("info", "settings", "Konfiguration wiederhergestellt: " + ", ".join(sorted(data)))
+    _c("FA_MONITOR").trigger()
+    return jsonify({"ok": True, "sections": sorted(data), "ignored_secrets": sorted(ignored), "fixed_env": fixed})
 
 
 # ---- Tests ----------------------------------------------------------------

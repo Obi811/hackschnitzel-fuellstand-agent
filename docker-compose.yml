@@ -5,9 +5,13 @@ services:
     restart: unless-stopped
     ports:
       - "8080:8080"
+    # Optional: eigene Überschreibungen (Werte hier haben Vorrang vor der Weboberfläche).
+    # Datei muss existieren – ggf. leer anlegen:  touch .env
     env_file:
       - .env
     environment:
+      # Der Einrichtungsassistent speichert Passwörter/Tokens in data/.env (Rechte 600, im Volume)
+      - FA_ENV_FILE=/app/data/.env
       - FA__GENERAL__DATA_DIR=/app/data
       - FA__LOGGING__FILE=/app/data/logs/fuellstand.log
     volumes:

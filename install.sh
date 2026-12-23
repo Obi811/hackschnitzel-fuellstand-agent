@@ -31,10 +31,13 @@ if [ "$WITH_TFLITE" = "1" ]; then
 fi
 
 [ -f "$DIR/config.yaml" ] || { cp "$DIR/config.example.yaml" "$DIR/config.yaml"; echo "==> config.yaml angelegt"; }
-[ -f "$DIR/.env" ] || { cp "$DIR/.env.example" "$DIR/.env"; chmod 600 "$DIR/.env"; echo "==> .env angelegt – bitte Zugangsdaten eintragen!"; }
+[ -f "$DIR/.env" ] || { cp "$DIR/.env.example" "$DIR/.env"; echo "==> .env angelegt (Zugangsdaten setzt der Einrichtungsassistent)"; }
+chmod 600 "$DIR/.env"
 mkdir -p "$DIR/data"
 [ -d "$DIR/demo_images/voll" ] || "$DIR/.venv/bin/python" "$DIR/scripts/generate_demo_images.py"
 chown -R "$USER_NAME":"$USER_NAME" "$DIR/data" "$DIR/config.yaml" "$DIR/.env" 2>/dev/null || true
+# Die Weboberfläche ersetzt config.yaml und .env atomar (neue Datei + Umbenennen) -> Schreibrecht auf den Ordner nötig
+chown "$USER_NAME":"$USER_NAME" "$DIR" 2>/dev/null || true
 
 if [ "$WITH_SERVICE" = "1" ]; then
   echo "==> systemd-Dienst einrichten"
@@ -50,4 +53,8 @@ IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
 PORT="$(grep -A2 '^web:' "$DIR/config.yaml" | awk '/port:/{print $2}')"
 echo
 echo "Fertig. Weboberfläche: http://${IP:-raspberrypi.local}:${PORT:-8080}"
+echo
+echo "Erststart: Im Browser (Handy oder PC im selben Netz) öffnen und den Einrichtungsassistenten durchlaufen:"
+echo "        http://${IP:-raspberrypi.local}:${PORT:-8080}/einrichtung"
+echo "        (Zugangsschutz, Kamera, Bildausschnitt, Prüfintervall, Benachrichtigungen)"
 echo "Logs:   journalctl -u fuellstand-agent -f    bzw. $DIR/data/logs/fuellstand.log"

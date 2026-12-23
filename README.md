@@ -5,6 +5,7 @@ Raspberry Pi (Pi 3/4/5, Raspberry Pi OS 64-bit) und hat eine Weboberfläche auf 
 Ein Bild des Bunkers (Reolink-Kamera per RTSP oder manueller Upload) wird in genau drei Zustände
 eingeteilt – **„voll“, „fast leer“, „leer“** – und an **Home Assistant** sowie optional per **WhatsApp** gemeldet.
 
+- **Einrichtungsassistent:** beim Erststart im Browser Schritt für Schritt Zugangsschutz, Kamera (mit Suche im Heimnetz und Livebild), Bildausschnitt, Prüfintervall und Benachrichtigungen einrichten – alles später unter *Einstellungen* änderbar, Sicherung/Wiederherstellung der Konfiguration
 - **Bildquellen:** periodischer RTSP-Snapshot (OpenCV oder ffmpeg, Wiederholversuche, Reolink-HTTP-Snapshot als Fallback), Upload über Weboberfläche/REST-API, Dummy-Quelle mit Demobildern
 - **Klassifikation:** OpenCV-Regel-Logik (ROI, Farbanteil, Helligkeit, Kanten, kalibrierbar) oder TensorFlow-Lite-Modell, das aus den eigenen Bildern trainiert wird, mit automatischem Rückfall auf die Regeln. Glättung per Mehrheitsentscheid und Hysterese.
 - **Trainingsdaten:** jedes Bild landet in `data/train/<label>/`, in der Galerie prüfen, umlabeln, löschen, als ZIP exportieren; Speicherlimit mit Rotation
@@ -56,6 +57,9 @@ cp config.example.yaml config.yaml        # Quelle steht standardmäßig auf "du
 python run.py                             # → http://localhost:8080
 ```
 
+Beim ersten Aufruf öffnet sich der [Einrichtungsassistent](#einrichtungsassistent-erststart). Wer nur die Demo
+ohne Kamera sehen will, überspringt ihn mit `FA__SETUP__COMPLETED=true python run.py`.
+
 Die Dummy-Quelle liest der Reihe nach die synthetischen Demobilder aus `demo_images/`
 (voll → fast leer → leer). So lassen sich Statuswechsel, Diagramm, Webhooks und WhatsApp ohne Kamera testen.
 Demobilder neu erzeugen: `python scripts/generate_demo_images.py --count 10`.
@@ -70,12 +74,41 @@ sudo apt install -y git
 git clone https://github.com/Obi811/hackschnitzel-fuellstand-agent.git ~/fuellstand-agent   # oder ZIP entpacken
 cd ~/fuellstand-agent
 bash install.sh             # mit TFLite-Laufzeit:  bash install.sh --tflite
-nano .env                   # Kamera-Zugangsdaten / HA-Token / WAHA eintragen
-sudo systemctl restart fuellstand-agent
 ```
 
 `install.sh` installiert ffmpeg und die Systembibliotheken, legt `.venv` an, kopiert `config.yaml` und `.env`
-(mit `chmod 600`) und richtet den systemd-Dienst `fuellstand-agent` ein.
+(mit `chmod 600`), richtet den systemd-Dienst `fuellstand-agent` ein und nennt am Ende die Adresse des
+Einrichtungsassistenten, z. B. `http://192.0.2.10:8080/einrichtung`.
+
+### Einrichtungsassistent (Erststart)
+
+Solange die Einrichtung nicht abgeschlossen ist, leitet die Weboberfläche automatisch auf `/einrichtung` um.
+Der Assistent funktioniert am Handy wie am PC und führt durch sechs Schritte:
+
+1. **Zugang:** Benutzer und Passwort (mind. 6 Zeichen) für die Weboberfläche
+2. **Kamera:** IP/Hostname, Benutzer, Passwort, Sub- oder Hauptstream; unter *Weitere Optionen* RTSP-/HTTP-Port,
+   Kanal (NVR/Home Hub), Codec, HTTP-Snapshot-Fallback oder eine eigene RTSP-URL. Die Reolink-RTSP- und
+   Snapshot-Adresse wird daraus gebildet (Sonderzeichen im Passwort werden kodiert, angezeigt wird `***`).
+   **🔎 Kamera im Netzwerk suchen** findet ONVIF-fähige Kameras per WS-Discovery-Multicast (kein Portscan).
+   **📷 Kamera testen** holt ein Livebild und meldet verständlich, woran es hakt: Name nicht auflösbar,
+   Kamera nicht erreichbar, RTSP nicht aktiviert (Port 554 zu), Benutzer/Passwort falsch, falscher Pfad/Kanal.
+3. **Bildausschnitt:** Rahmen auf dem Livebild mit Finger oder Maus aufziehen, verschieben, Größe ändern;
+   dazu eine vorläufige Erkennung (die Schwellen werden später unter *Kalibrierung* angepasst)
+4. **Prüfung:** Prüfintervall, Glättung, Bilder speichern, Adresse des Geräts für Bild-Links
+5. **Benachrichtigung (optional):** Home Assistant (Token) und WhatsApp über WAHA, jeweils mit Testknopf
+6. **Zusammenfassung:** *Einrichtung abschließen* aktiviert die Anmeldung und startet den Kamera-Abruf –
+   **ohne Neustart**. Danach fragt der Browser nach Benutzer und Passwort.
+
+Hinweise:
+- Bis zum Abschluss ist der Assistent ohne Anmeldung erreichbar – die Einrichtung daher zügig im Heimnetz abschließen.
+  Danach sind Assistent und alle seine API-Endpunkte nur noch mit Anmeldung (oder API-Token) erreichbar.
+- Später: *Einstellungen → 🧙 Assistent starten* öffnet ihn erneut mit allen Werten vorausgefüllt.
+  Passwort-/Token-Felder zeigen nur „(gesetzt)“; **leer lassen = unverändert**.
+- Bestehende Installationen mit eingetragener Kamera (RTSP-URL oder `camera.host`, auch über `.env`) werden
+  **nicht** umgeleitet und behalten alle Werte. `setup.completed: true|false` in der `config.yaml` erzwingt das
+  Verhalten ausdrücklich.
+- Die Kamerasuche braucht Multicast im selben Netz; im Docker-Bridge-Netz klappt sie nicht (IP dann von Hand
+  eintragen oder `network_mode: host`).
 
 | Aktion | Befehl |
 |---|---|
@@ -93,15 +126,30 @@ Die Werte kommen aus drei Quellen, spätere überschreiben frühere:
 2. `config.yaml`: wird auch von der Weboberfläche (Einstellungen/Kalibrierung) geschrieben
 3. Umgebungsvariablen bzw. `.env` im Format `FA__ABSCHNITT__SCHLÜSSEL=wert`, z. B. `FA__CAMERA__PASSWORD=…`
 
-**Geheimnisse (Passwörter, Tokens) gehören in die `.env`.** Werte aus der `.env` haben Vorrang. Die
-Weboberfläche zeigt sie als „aus Umgebungsvariable“ an, zeigt sie aber nie im Klartext und gibt sie auch über
-die API nie zurück. Listen werden als JSON angegeben: `FA__WEBHOOK__URLS=["http://…"]`.
+**Geheimnisse (Passwörter, Tokens) liegen nur in der `.env`, nie in der `config.yaml`.** Assistent und
+Einstellungsseite schreiben sie selbst dorthin: atomar (neue Datei + Umbenennen), mit Rechten `600`, Werte
+korrekt maskiert; Zeilenumbrüche und Steuerzeichen werden abgelehnt. Die Weboberfläche und die API geben
+Geheimnisse nie zurück, sondern nur „gesetzt“; auch in Logs und Fehlermeldungen erscheinen sie als `***`.
+Früher in die `config.yaml` geschriebene Geheimnisse zieht der Agent beim nächsten Speichern in die `.env` um.
+
+- Speicherort: `.env` neben der `config.yaml`, abweichend über die Umgebungsvariable `FA_ENV_FILE`
+  (im Docker-Container `data/.env`).
+- Von Hand in die `.env` eingetragene Werte darf die Weboberfläche dort aktualisieren. Werte, die von außen
+  gesetzt werden (z. B. `Environment=` in systemd, `environment:` in Docker), haben Vorrang; die Oberfläche
+  weist dann darauf hin, dass sie dort festgelegt sind.
+- Listen werden als JSON angegeben: `FA__WEBHOOK__URLS=["http://…"]`.
+
+**Sichern/Wiederherstellen:** *Einstellungen → Sicherung* lädt die Konfiguration als YAML herunter – **ohne**
+Passwörter, Tokens und API-Keys – und spielt eine solche Datei wieder ein. Enthaltene Geheimnisse werden beim
+Einspielen ignoriert, die vorhandenen bleiben unverändert.
 
 Alle Optionen mit Kommentaren stehen in [`config.example.yaml`](config.example.yaml) und [`.env.example`](.env.example).
 
 **Zugriffsschutz:** `auth.enabled: true` mit Passwort aktiviert HTTP-Basic-Auth für die Weboberfläche und die API.
 Zusätzlich kann ein `api_token` gesetzt werden: Für `/api/*` gilt dann auch `Authorization: Bearer <token>`,
-`X-API-Token: <token>` oder `?token=<token>`. Mit `status_public: true` ist `GET /api/status` ohne Anmeldung
+`X-API-Token: <token>` oder `?token=<token>`. Schreibende Aufrufe (POST/DELETE) aus einem Browser werden
+abgewiesen, wenn sie von einer fremden Webseite kommen (CSRF-Schutz über `Origin`/`Sec-Fetch-Site`); Skripte,
+`curl` und Home Assistant senden diese Header nicht und funktionieren wie bisher. Mit `status_public: true` ist `GET /api/status` ohne Anmeldung
 erreichbar (praktisch für HA). Für den Zugriff von außen einen Reverse-Proxy mit HTTPS oder VPN nutzen,
 Port 8080 **nicht** direkt freigeben.
 
@@ -118,6 +166,10 @@ Für die Erkennung reicht der Substream (spart CPU und Bandbreite).
 | Ältere Firmware | `rtsp://{user}:{password}@KAMERA-IP:554/Preview_01_sub` |
 | NVR/Home Hub, Kanal 2 | `rtsp://{user}:{password}@NVR-IP:554/h264Preview_02_sub` |
 
+Am einfachsten trägt man nur `camera.host` (IP/Hostname), Benutzer und Passwort ein (Assistent oder
+*Einstellungen*, Feld *Adresse bilden: Automatisch*): Die URL wird dann aus Host, Port, Kanal, Stream und Codec
+gebildet. Mit *Eigene URL* (`camera.url_mode: custom`) gilt die eingetragene `rtsp_url` unverändert.
+
 `{user}` und `{password}` werden aus `camera.username`/`camera.password` eingesetzt. Sonderzeichen im
 Passwort werden dabei automatisch URL-kodiert. In den Logs erscheint das Passwort als `***`.
 
@@ -128,7 +180,8 @@ Passwort werden dabei automatisch URL-kodiert. In den Logs erscheint das Passwor
   Fällt die Kamera aus, versucht der Agent es zuerst nach 30 s erneut, dann mit wachsendem Abstand bis zum
   eingestellten Intervall. Ein Ausfall wird **einmal** protokolliert (und optional per WhatsApp gemeldet),
   die Wiederherstellung ebenfalls.
-- **Test:** *Einstellungen → Kamera testen* zeigt ein Live-Bild mit den gespeicherten Einstellungen.
+- **Test:** *Einstellungen → Kamera testen* zeigt ein Live-Bild mit den gespeicherten Einstellungen; der
+  Einrichtungsassistent testet zusätzlich die Erreichbarkeit von RTSP-Port und Pfad und erklärt Fehler.
 
 Kamera fest montieren, Zoom und Ausrichtung nicht mehr verändern, gleichmäßige Beleuchtung (IR-Nachtmodus
 erzeugt Graustufenbilder, siehe Troubleshooting).
@@ -383,18 +436,20 @@ curl -H "Authorization: Bearer $TOKEN" http://raspberrypi.local:8080/api/status
 ## 10. Docker (optional)
 
 ```bash
-cp .env.example .env    # anpassen
+touch .env              # optional eigene Überschreibungen; Zugangsdaten setzt der Assistent
 docker compose up -d --build
 ```
 
-Daten (DB, Bilder, Modell, `config.yaml`) liegen in `./data`. In `docker-compose.yml` ist ein auskommentierter
+Danach `http://<host>:8080/einrichtung` öffnen. Daten (DB, Bilder, Modell, `config.yaml` und die vom Assistenten
+geschriebene `data/.env`) liegen in `./data`. Werte in der `.env` neben der `docker-compose.yml` haben Vorrang vor
+der Weboberfläche. Die Kamerasuche per Multicast funktioniert nur mit `network_mode: host`. In `docker-compose.yml` ist ein auskommentierter
 WAHA-Dienst enthalten. Auf dem Pi 3 lieber die native Installation verwenden (weniger RAM).
 
 ## 11. Tests
 
 ```bash
 pip install -r requirements-dev.txt
-pytest            # 68 Tests: Klassifikator, Glättung, API, Auth, Webhook/HA/WhatsApp-Logik, Quellen
+pytest            # 89 Tests: Klassifikator, Glättung, API, Auth, Webhook/HA/WhatsApp-Logik, Quellen, Einrichtungsassistent
 ```
 
 Die Tests brauchen weder Kamera noch Netzwerk (HTTP-Aufrufe werden simuliert). Der TFLite-Test nutzt das kleine
@@ -415,6 +470,8 @@ Demo-Modell in `tests/fixtures/demo_model/` und wird übersprungen, wenn keine T
 | `sensor.fuellstand` nach HA-Neustart weg | wird nach spätestens `push_interval_s` neu gesetzt; Intervall verkleinern. |
 | WhatsApp kommt nicht | Ereignisprotokoll (Kategorie Benachrichtigung). WAHA-Session `WORKING`? Chat-ID-Format `49…@c.us`? Mindestabstand oder Übergang nicht ausgewählt (Hinweis im Log). |
 | TFLite: „Keine TFLite-Laufzeit installiert“ | `.venv/bin/pip install ai-edge-litert` (oder `tflite-runtime`), Dienst neu starten. |
+| Nach dem Update landet man im Einrichtungsassistenten | Es ist keine Kamera konfiguriert (weder `rtsp_url` noch `camera.host`; Platzhalter wie `KAMERA-IP` zählen nicht). Assistent durchlaufen oder `setup: {completed: true}` in die `config.yaml` schreiben. |
+| „Speichern fehlgeschlagen“ / `.env` nicht beschreibbar | Der Dienstbenutzer braucht Schreibrecht auf den Programmordner (atomares Ersetzen): `sudo chown $USER ~/fuellstand-agent` bzw. `install.sh` erneut ausführen. |
 | Weboberfläche nicht erreichbar | `systemctl status fuellstand-agent`, Port in `config.yaml`, Firewall (`sudo ufw allow 8080`). |
 | Speicher voll | `storage.max_mb` verkleinern, `save_images` aus, alte Bilder in der Galerie löschen. |
 | Pi 3 zu langsam | Substream, Intervall ≥ 60 s, `blur: 0`, Regel-Logik statt TFLite. |
@@ -424,15 +481,17 @@ Demo-Modell in `tests/fixtures/demo_model/` und wird übersprungen, wenn keine T
 ```
 fuellstand/
   app.py              Flask-App-Factory, Logging, Start (waitress)
-  config.py           Standardwerte, YAML + .env, Maskierung von Geheimnissen
+  config.py           Standardwerte, YAML + .env, Maskierung von Geheimnissen, Erststart-Erkennung
+  envfile.py          .env sicher schreiben (atomar, Rechte 600, Escaping)
+  camera_setup.py     Kameradiagnose (TCP/RTSP-DESCRIBE/HTTP) und ONVIF-WS-Discovery
   db.py               SQLite: Ereignisse, Messwerte, Bilder
   storage.py          Trainingsdaten-Ablage, Rotation, ZIP-Export
   monitor.py          Abruf-Schleife, Verarbeitung, Statuswechsel
-  auth.py             Basic-Auth / API-Token
+  auth.py             Basic-Auth / API-Token, CSRF-Schutz
   classifier/         rules.py (OpenCV), tflite_model.py, smoothing.py
   sources/            RTSP (OpenCV/ffmpeg), Reolink-HTTP-Snapshot, Dummy
   notify/             webhook.py, homeassistant.py, whatsapp.py (WAHA/CallMeBot/Twilio)
-  web/                api.py (REST), pages.py (HTML)
+  web/                api.py (REST), pages.py (HTML), setup.py (Einrichtungsassistent)
   templates/, static/ Weboberfläche (Jinja + Vanilla-JS, kein Build-Schritt)
 scripts/              generate_demo_images.py, train_model.py
 demo_images/          synthetische Demobilder voll / fast_leer / leer

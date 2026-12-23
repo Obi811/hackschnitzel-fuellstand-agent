@@ -8,6 +8,37 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionier
 ### Hinzugefügt
 - Versionsangabe im Code (`fuellstand.__version__ = "1.0.0"`), zusätzlich als Feld `version` in `GET /api/status`
 - Lizenzdatei `LICENSE` (MIT)
+- **Einrichtungsassistent** unter `/einrichtung`: Beim Erststart leitet die Weboberfläche automatisch dorthin um.
+  Sechs Schritte (Zugangsschutz, Kamera, Bildausschnitt, Prüfintervall, Benachrichtigungen, Zusammenfassung),
+  am Handy bedienbar, Abschluss ohne Neustart. Aus den Einstellungen erneut startbar, Werte vorausgefüllt.
+- Kamera-Eingabe per IP/Hostname, Benutzer, Passwort, Port, Kanal, Stream und Codec. Die Reolink-RTSP- und
+  Snapshot-URL wird daraus gebildet (`camera.host`, `url_mode`, `rtsp_port`, `http_port`, `channel`, `stream`,
+  `codec`). Eigene URL weiterhin möglich.
+- Kameratest im Assistenten mit Livebild und Fehlerdiagnose: Name nicht auflösbar, nicht erreichbar, RTSP nicht
+  aktiviert, falsche Anmeldung, falscher Pfad
+- Kamerasuche im Heimnetz per ONVIF-WS-Discovery-Multicast (kein Portscan)
+- Bildausschnitt (ROI) direkt auf dem Livebild mit Finger oder Maus aufziehen, verschieben und skalieren
+- Testknöpfe für Home Assistant und WhatsApp im Assistenten
+- Konfiguration sichern und wiederherstellen (*Einstellungen → Sicherung*, `GET /api/config/export`,
+  `POST /api/config/import`), immer ohne Passwörter und Tokens
+- Einstellungsseite: neue Kamerafelder, Link zum Assistenten, Tab „Sicherung“
+- CSRF-Schutz für schreibende Aufrufe aus dem Browser (`Origin`/`Sec-Fetch-Site`); Skripte und API-Token sind
+  nicht betroffen
+- Neue API-Endpunkte `/api/setup/state|save|camera/test|discover|complete` und neues Feld `_fixed_env` in
+  `GET /api/settings`
+- 21 neue Tests (insgesamt 89)
+
+### Geändert
+- Passwörter und Tokens aus der Weboberfläche werden nur noch in die `.env` geschrieben, nie mehr in die
+  `config.yaml`: atomar, mit Rechten 600, Injection über Zeilenumbrüche wird abgefangen. Altlasten in der
+  `config.yaml` werden beim nächsten Speichern in die `.env` verschoben. Speicherort über `FA_ENV_FILE`
+  einstellbar (Docker: `data/.env`).
+- Werte aus der eigenen `.env` lassen sich jetzt über die Weboberfläche ändern. Als „festgelegt“ gelten nur
+  noch Werte, die von außen (systemd/Docker) gesetzt werden.
+- `install.sh`: setzt `.env` immer auf Rechte 600, gibt dem Dienstbenutzer Schreibrecht auf den
+  Programmordner (für atomares Speichern) und nennt am Ende die Adresse des Assistenten
+- `.env.example`: Kamerazeilen auskommentiert, da der Assistent die Werte setzt
+- `docker-compose.yml`: `FA_ENV_FILE=/app/data/.env`
 
 ## [1.0.0] – 2026-12-21
 

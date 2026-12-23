@@ -16,6 +16,10 @@ Ohne `auth.enabled` sind alle Endpunkte offen. Mit `auth.enabled: true`:
 
 Ohne gültige Anmeldung antwortet der Agent mit `401 Anmeldung erforderlich`.
 
+**CSRF-Schutz:** Schreibende Aufrufe (POST/DELETE), die ein Browser von einer fremden Webseite schickt
+(`Sec-Fetch-Site: cross-site` oder fremder `Origin`/`Referer`), werden mit `403` abgewiesen. Skripte, `curl` und
+Home Assistant senden diese Header nicht und sind nicht betroffen; die Anmeldung bzw. das API-Token gilt wie gehabt.
+
 ## Status, Verlauf, Ereignisse
 
 ### `GET /api/status`
@@ -96,13 +100,39 @@ in der Reihenfolge voll > fast leer > leer liegen.
 ## Einstellungen
 
 ### `GET /api/settings`
-Gesamte Konfiguration. Geheimnisse sind maskiert, Werte aus Umgebungsvariablen sind gekennzeichnet.
+Gesamte Konfiguration. Geheimnisse sind leer und stattdessen mit `<name>_set: true` gekennzeichnet (z. B.
+`camera.password_set`). `_env_keys` listet alle Werte aus `.env`/Umgebung, `_fixed_env` nur die, die von außen
+festgelegt sind und sich über die Oberfläche nicht ändern lassen.
 
 ### `POST /api/settings`
 JSON-Objekt mit den zu ändernden Abschnitten, z. B. `{"source": {"interval_s": 120}}`. Wird geprüft
 (Intervall ≥ 5 s, gültige Quelle/Verfahren/Anbieter, Schwelle voll > fast leer, Glättungsfenster 1–50,
-Passwort bei aktivierter Anmeldung) und in `config.yaml` gespeichert. Antwort `{ok, env_overrides}` bzw.
-`{ok: false, errors: [...]}`.
+Passwort bei aktivierter Anmeldung) und in `config.yaml` gespeichert; Passwörter und Tokens landen in der `.env`
+(leer = unverändert). Antwort `{ok, env_overrides, fixed_env}` bzw. `{ok: false, errors: [...]}`. `fixed_env` nennt
+Werte, die durch eine Umgebungsvariable festgelegt sind und nach einem Neustart wieder gelten würden.
+
+### `GET /api/config/export`
+Konfiguration als YAML-Datei zum Sichern (`Content-Disposition: attachment`), **ohne** Passwörter, Tokens,
+API-Keys und installationsspezifische Pfade.
+
+### `POST /api/config/import`
+Sicherung einspielen: Datei im multipart-Feld `file` oder YAML direkt im Body (max. 512 KB). Enthaltene Geheimnisse
+werden ignoriert, die Werte werden wie bei `POST /api/settings` geprüft. Antwort
+`{ok, sections, ignored_secrets, fixed_env}` bzw. `{ok: false, errors: [...]}`.
+
+## Einrichtungsassistent
+
+Solange die Einrichtung nicht abgeschlossen ist (`setup.completed` nicht `true` und keine Kamera konfiguriert),
+leiten HTML-Seiten auf `/einrichtung` um; API-Aufrufe werden nicht umgeleitet. Nach dem Abschluss gelten für die
+Seite und alle Endpunkte die normale Anmeldung bzw. das API-Token.
+
+| Endpunkt | Beschreibung |
+|---|---|
+| `GET /api/setup/state` | `{needs_setup, completed, camera_configured, config, urls}` – `config` wie `GET /api/settings` (Geheimnisse maskiert), `urls.rtsp`/`urls.snapshot` mit `***` statt Passwort |
+| `POST /api/setup/save` | Teilkonfiguration speichern, erlaubt sind `auth` (nur `username`/`password`), `camera`, `source`, `rules`, `smoothing`, `homeassistant`, `whatsapp`, `general`. Kamera-URLs werden aus `camera.host` usw. gebildet. Antwort `{ok, fixed_env, urls}` bzw. `400 {ok: false, errors}` |
+| `POST /api/setup/camera/test` | optional `{"camera": {…}}` (wird vorher gespeichert), dann Diagnose. Erfolg: `{ok: true, via: "rtsp"\|"http", code, message, warning, width, height, image (Data-URL), urls}`. Fehler: `502` mit `code` (`config`, `dns`, `unreachable`, `rtsp_off`, `auth`, `path`, `stream`, `http`) und verständlichem `error` |
+| `POST /api/setup/discover` | ONVIF-WS-Discovery per Multicast (ca. 3 s, kein Portscan). Antwort `{ok, cameras: [{ip, name, hardware, xaddrs}]}`; `502`, wenn Multicast nicht möglich ist |
+| `POST /api/setup/complete` | prüft Benutzer, Passwort und Kamera, setzt `setup.completed`, aktiviert die Anmeldung und startet den Kamera-Abruf (ohne Neustart). Antwort `{ok, fixed_env, redirect}` bzw. `400 {ok: false, errors}` |
 
 ## Tests
 

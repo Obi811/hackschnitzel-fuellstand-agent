@@ -53,6 +53,11 @@ def settings():
     return render_template("settings.html")
 
 
+@bp.get("/einrichtung")
+def setup_wizard():
+    return render_template("setup.html")
+
+
 @bp.get("/health")
 def health():
     mon = current_app.config["FA_MONITOR"]

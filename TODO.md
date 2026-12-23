@@ -4,6 +4,9 @@
 
 ### Inbetriebnahme
 - [ ] Hardware-Test: Installation per `install.sh` auf dem Raspberry Pi (Bookworm 64-bit), Dienst läuft stabil
+- [ ] Einrichtungsassistent auf dem Pi mit echter Reolink-Kamera durchlaufen (RTSP-Test inkl. Digest-Anmeldung, Livebild, Fehlermeldungen)
+- [ ] Kamerasuche (ONVIF WS-Discovery) im echten Heimnetz prüfen; Reolink-ONVIF ggf. in der Kamera aktivieren
+- [ ] Schreibrechte für `config.yaml`/`.env` unter systemd bzw. Docker im echten Betrieb bestätigen
 - [ ] Reolink-Kamera am Bunker montieren, RTSP aktivieren, Substream-URL testen (*Einstellungen → Kamera testen*)
 - [ ] HTTP-Snapshot-Fallback mit der echten Kamera prüfen
 - [ ] Kalibrierung am echten Bunker: ROI, HSV-Farbbereich der Hackschnitzel, Gewichte, Schwellen ([docs/KALIBRIERUNG.md](docs/KALIBRIERUNG.md))
@@ -39,3 +42,5 @@
 - [x] Dokumentation: README, CHANGELOG, TODO, docs/ (API, Home Assistant, Kalibrierung, Training)
 - [x] Release `v1.0.0` veröffentlicht (Tag auf dem Merge-Commit von PR #1)
 - [x] Lizenz festgelegt: MIT (`LICENSE`), Versionsangabe `__version__` im Code
+- [x] Einrichtungsassistent beim Erststart, Kamera-URL aus IP/Benutzer/Passwort, Kamerasuche, ROI per Finger/Maus
+- [x] Geheimnisse nur in der `.env` (atomar, 600), CSRF-Schutz, Sicherung/Wiederherstellung der Konfiguration
