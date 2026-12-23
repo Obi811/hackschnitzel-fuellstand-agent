@@ -13,7 +13,7 @@ eingeteilt – **„voll“, „fast leer“, „leer“** – und an **Home Ass
 - **Home Assistant:** REST-API mit Long-Lived Token, Webhook und/oder REST-Sensor (`GET /api/status`)
 - **WhatsApp:** WAHA (Standard), CallMeBot, Twilio, mit Vorlagen, Mindestabstand und wählbaren Übergängen
 
-> **Stand v1.0.0:** Die Software ist vollständig und automatisch getestet (68 Tests), wurde aber **noch nicht
+> **Stand v1.1.0:** Die Software ist vollständig und automatisch getestet (89 Tests), wurde aber **noch nicht
 > auf echter Hardware** (Pi + Reolink am Bunker) erprobt. Die Erkennungsschwellen sind auf die synthetischen
 > Demobilder abgestimmt und **müssen am echten Bunker kalibriert werden** (siehe [docs/KALIBRIERUNG.md](docs/KALIBRIERUNG.md)).
 > Offene Punkte: [TODO.md](TODO.md) · Änderungen: [CHANGELOG.md](CHANGELOG.md)

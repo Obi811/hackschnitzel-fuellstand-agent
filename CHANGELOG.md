@@ -5,8 +5,10 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionier
 
 ## [Unveröffentlicht]
 
+## [1.1.0] – 2026-12-23
+
 ### Hinzugefügt
-- Versionsangabe im Code (`fuellstand.__version__ = "1.0.0"`), zusätzlich als Feld `version` in `GET /api/status`
+- Versionsangabe im Code (`fuellstand.__version__`), zusätzlich als Feld `version` in `GET /api/status`
 - Lizenzdatei `LICENSE` (MIT)
 - **Einrichtungsassistent** unter `/einrichtung`: Beim Erststart leitet die Weboberfläche automatisch dorthin um.
   Sechs Schritte (Zugangsschutz, Kamera, Bildausschnitt, Prüfintervall, Benachrichtigungen, Zusammenfassung),
@@ -40,6 +42,11 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionier
 - `.env.example`: Kamerazeilen auskommentiert, da der Assistent die Werte setzt
 - `docker-compose.yml`: `FA_ENV_FILE=/app/data/.env`
 
+### Bekannte Einschränkungen
+- Weiterhin nicht auf echter Hardware (Raspberry Pi + Reolink-Kamera am Bunker) getestet, auch der
+  Einrichtungsassistent und die Kamerasuche nicht.
+- Standardschwellen sind auf synthetische Demobilder abgestimmt und müssen am echten Bunker kalibriert werden.
+
 ## [1.0.0] – 2026-12-21
 
 ### Hinzugefügt
@@ -68,5 +75,6 @@ Format nach [Keep a Changelog](https://keepachangelog.com/de/1.1.0/), Versionier
 - Nicht auf echter Hardware (Raspberry Pi + Reolink-Kamera am Bunker) getestet.
 - Standardschwellen sind auf synthetische Demobilder abgestimmt und müssen am echten Bunker kalibriert werden.
 
-[Unveröffentlicht]: https://github.com/Obi811/hackschnitzel-fuellstand-agent/compare/v1.0.0...HEAD
+[Unveröffentlicht]: https://github.com/Obi811/hackschnitzel-fuellstand-agent/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/Obi811/hackschnitzel-fuellstand-agent/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/Obi811/hackschnitzel-fuellstand-agent/releases/tag/v1.0.0

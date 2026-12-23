@@ -38,9 +38,10 @@
 - [x] WhatsApp: WAHA, CallMeBot, Twilio
 - [x] Basic-Auth und API-Token
 - [x] `install.sh`, systemd-Unit, Docker
-- [x] 68 automatische Tests
+- [x] 89 automatische Tests
 - [x] Dokumentation: README, CHANGELOG, TODO, docs/ (API, Home Assistant, Kalibrierung, Training)
 - [x] Release `v1.0.0` veröffentlicht (Tag auf dem Merge-Commit von PR #1)
+- [x] Release `v1.1.0` veröffentlicht (Einrichtungsassistent, Tag auf dem Merge-Commit von PR #4)
 - [x] Lizenz festgelegt: MIT (`LICENSE`), Versionsangabe `__version__` im Code
 - [x] Einrichtungsassistent beim Erststart, Kamera-URL aus IP/Benutzer/Passwort, Kamerasuche, ROI per Finger/Maus
 - [x] Geheimnisse nur in der `.env` (atomar, 600), CSRF-Schutz, Sicherung/Wiederherstellung der Konfiguration
